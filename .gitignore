@@ -1,0 +1,16 @@
+*.key
+salvage/
+deploy-server/env
+data/
+__pycache__/
+*.db
+*.db-*
+/config.json
+assets/media-generation-*
+assets/anims-original/
+assets/anims-green/
+assets/anims-alpha/
+snapshot.html
+sol-prompt-*.txt
+page-v3-block.txt
+*.bak*

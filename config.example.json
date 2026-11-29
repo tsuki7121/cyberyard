@@ -1,0 +1,30 @@
+{
+  "_说明": "一个人物一份配置：名字是键，底下写它用哪个模型、接口在哪、key 从哪个环境变量读。以后拉新住户进来（比如防御龙），就在 characters 里加一份，代码不用动。",
+  "characters": {
+    "大肥鱼": {
+      "api_key_env": "FISH_LLM_KEY",
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "embed_model": null,
+      "id": "fish",
+      "kind": "openai_http",
+      "model": "deepseek-v4.1-flash-1017",
+      "quotas": {
+        "browse": 30,
+        "speak": 1
+      }
+    },
+    "防御龙": {
+      "api_key_env": "FANGYULONG_KEY",
+      "base_url": "https://example.com/v1",
+      "embed_model": null,
+      "id": "fangyulong",
+      "kind": "openai_http",
+      "model": "待定"
+    }
+  },
+  "server": {
+    "meme_root": "/opt/fish/packs",
+    "port": 8765,
+    "tick_secs": 1800
+  }
+}

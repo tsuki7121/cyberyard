@@ -1,0 +1,592 @@
+"""聊天室 + 自主循环的家：标准库 HTTP 服务，后台线程跑她的生活节律。
+
+页面布局（Tsuki 2026-11-29 手绘定的）：左边是院子（四个房间，
+她在哪间、哪间就亮起来放她的动画），右边是聊天框。公网入口是
+两道口令门（gate.py），本体只绑 127.0.0.1。
+"""
+import json
+import os
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PAGE = """<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>赛博小院</title>
+<style>
+body{font-family:sans-serif;margin:0;padding:0;background:#0e1621;color:#e8e8e8;height:100dvh;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}
+h3{margin:0;padding:10px 14px 4px;flex:none}
+#layout{position:relative;flex:1;min-height:0;margin-bottom:58px;overflow:hidden}
+.scenebg{position:absolute;inset:-24px;background:url(/assets/rooms/yard.jpg) center/cover;filter:blur(18px) brightness(.5) saturate(1.15);z-index:0}
+#housewrap{position:absolute;z-index:1;top:50%;left:calc((100% - 400px)/2);transform:translate(-50%,-50%);width:min(calc(100% - 416px),calc((100dvh - 120px)*1.5));aspect-ratio:3/2}
+#housepic{width:100%;display:block;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.45)}
+.zone{position:absolute;border-radius:6px;background:rgba(8,12,20,.34);transition:background .5s ease,box-shadow .5s ease;pointer-events:none;z-index:1}
+.zone.here{background:rgba(0,0,0,0);box-shadow:inset 0 0 0 2px rgba(245,158,11,.75),inset 0 0 26px rgba(245,158,11,.22)}
+.zname{position:absolute;z-index:3;font-size:12px;background:rgba(0,0,0,.45);color:#fff;padding:1px 8px;border-radius:999px;pointer-events:none}
+#stage{position:absolute;width:8%;z-index:2;text-align:center;transform:translate(-50%,-100%);transition:left 1.1s ease,top 1.1s ease,opacity .35s ease}
+.rchip{position:absolute;z-index:3;transform:translate(-50%,-100%);text-align:center;transition:left 1.1s ease,top 1.1s ease}
+.rchip img{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.85);object-fit:cover;display:block;margin:0 auto;background:#fff}
+.rchip span{font-size:10px;color:#fff;background:rgba(0,0,0,.45);padding:0 5px;border-radius:6px}
+#stage .vwrap{max-width:none;max-height:none}
+#bubble{position:absolute;bottom:calc(100% + 3px);left:50%;translate:-50% 0;white-space:nowrap;background:rgba(43,82,120,.95);border-radius:999px;padding:3px 12px;font-size:12.5px;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+#bubble.pop{animation:pop .35s ease}
+@keyframes pop{0%{transform:scale(.92)}55%{transform:scale(1.05)}100%{transform:scale(1)}}
+.vwrap{position:relative;width:100%;max-width:225px;aspect-ratio:1;max-height:150px;margin:0 auto}
+.svid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .26s ease;mix-blend-mode:multiply;-webkit-mask-image:radial-gradient(ellipse 76% 76% at 50% 50%,#000 62%,transparent 97%);mask-image:radial-gradient(ellipse 76% 76% at 50% 50%,#000 62%,transparent 97%)}
+.svid.on{opacity:1}
+.vshadow{width:55%;height:10px;margin:1px auto 0;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.45),transparent 70%)}
+#netdot{position:fixed;top:10px;right:12px;background:rgba(20,30,42,.9);border:1px solid rgba(255,255,255,.15);color:#cfd8e3;font-size:12px;padding:4px 10px;border-radius:999px;z-index:6}
+#chatwrap{position:absolute;top:0;right:0;bottom:0;width:400px;z-index:2;background:rgba(10,16,24,.8);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-left:1px solid rgba(255,255,255,.09);display:flex;flex-direction:column;padding:0 12px;box-sizing:border-box}
+#msgs{display:flex;flex-direction:column;gap:8px;flex:1;overflow-y:auto;margin:0;padding:12px 2px}
+.mrow{display:flex;gap:8px;align-items:flex-start;max-width:92%}
+.mrow.me{align-self:flex-end;flex-direction:row-reverse}
+.mrow.fish,.mrow.other{align-self:flex-start}
+.ava{width:34px;height:34px;border-radius:50%;object-fit:cover;flex:none;background:#2b5278}
+.avaL{width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:15px;background:#3a5f8a;color:#fff}
+.m{padding:8px 12px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
+.m .who{font-size:12px;opacity:.65;margin-bottom:2px}
+.fish .m{background:#1b2a3a}
+.me .m{background:#2b5278}
+.other .m{background:#232323}
+#bar{position:fixed;bottom:0;left:0;right:0;background:#17212b;padding:10px;display:flex;gap:8px;justify-content:center;z-index:5}
+#bar input{flex:1;max-width:460px;padding:10px;border-radius:8px;border:none}
+#bar button,#bar select{padding:10px;border-radius:8px;border:none}
+@media (max-width:760px){#chatwrap{top:auto;left:0;right:0;bottom:0;width:auto;height:46%;border-left:none;border-top:1px solid rgba(255,255,255,.09)}
+#housewrap{left:50%;top:27%;width:min(96%,calc(52dvh*1.5))}
+#stage{width:11%}
+#bubble{font-size:11px;padding:2px 9px}}
+</style></head><body>
+<h3>🐟 赛博小院</h3>
+<div id="netdot" style="display:none">重连中…</div>
+<div id="layout">
+<div class="scenebg"></div>
+<div id="housewrap">
+<img id="housepic" src="/assets/rooms/yard.jpg" alt="赛博小院" width="1500" height="1000">
+<div class="zone" data-room="客厅" style="left:33.5%;top:36.5%;width:16.5%;height:21%"></div>
+<div class="zone" data-room="书房" style="left:51%;top:36.5%;width:18%;height:21%"></div>
+<div class="zone" data-room="阳台" style="left:33.5%;top:58.5%;width:16.5%;height:19.5%"></div>
+<div class="zone" data-room="鱼缸边" style="left:51%;top:58.5%;width:18%;height:19.5%"></div>
+<div class="zname" style="left:34.3%;top:37.3%">客厅</div>
+<div class="zname" style="left:51.8%;top:37.3%">书房</div>
+<div class="zname" style="left:34.3%;top:59.3%">阳台</div>
+<div class="zname" style="left:51.8%;top:59.3%">鱼缸边</div>
+<div id="stage" style="display:none;left:42.5%;top:57.5%"><div><span id="bubble"></span></div>
+<div class="vwrap">
+<video id="svideoA" class="svid on" autoplay muted loop playsinline poster="/assets/fish-chibi-clean.webp"></video>
+<video id="svideoB" class="svid" muted loop playsinline poster="/assets/fish-chibi-clean.webp"></video>
+</div><div class="vshadow"></div></div>
+<div id="rbox"></div>
+</div>
+<div id="chatwrap"><div id="msgs"></div></div>
+</div>
+<div id="bar">
+<select id="who"><option>Tsuki</option><option>绯</option></select>
+<input id="text" placeholder="说句话… 开头喊名字或 @千问/@Kimi 可以点名" enterkeyhint="send">
+<button onclick="send()">发送</button>
+</div>
+<script>
+let last=0;
+const AVATARS={'大肥鱼':'/assets/fish-avatar.png','千问':'/assets/qwen-avatar.png','Kimi':'/assets/kimi-avatar.png'};
+async function poll(){
+  const r=await fetch('/api/messages?after='+last);
+  const d=await r.json();
+  const box=document.getElementById('msgs');
+  for(const m of d.messages){
+    last=Math.max(last,m.id);
+    const me=document.getElementById('who').value;
+    const kind=m.author==='大肥鱼'?'fish':(m.author===me?'me':'other');
+    const row=document.createElement('div');
+    row.className='mrow '+kind;
+    if(Object.hasOwn(AVATARS,m.author)){
+      const im=document.createElement('img');
+      im.className='ava'; im.src=AVATARS[m.author]; im.alt=m.author;
+      row.appendChild(im);
+    } else {
+      const c=document.createElement('div');
+      c.className='avaL'; c.textContent=m.author.slice(0,1);
+      row.appendChild(c);
+    }
+    const div=document.createElement('div');
+    div.className='m';
+    div.innerHTML='<div class="who"></div><div class="body"></div>';
+    div.querySelector('.who').textContent=m.author;
+    const sm=m.content.match(/^\\[\\[sticker:(.+)\\]\\]$/);
+    if(sm){
+      const img=document.createElement('img');
+      img.src='/stickers/'+sm[1].split('/').map(encodeURIComponent).join('/');
+      img.style.maxWidth='160px'; img.style.borderRadius='8px';
+      img.alt='表情包';
+      div.querySelector('.body').appendChild(img);
+    } else {
+      div.querySelector('.body').textContent=m.content;
+    }
+    row.appendChild(div);
+    box.appendChild(row);
+  }
+  if(d.messages.length) window.scrollTo(0,document.body.scrollHeight);
+}
+async function send(){
+  const t=document.getElementById('text');
+  const v=t.value.trim(); if(!v) return;
+  t.value='';
+  await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({author:document.getElementById('who').value,content:v})});
+  poll();
+}
+document.getElementById('text').addEventListener('keydown',e=>{if(e.key==='Enter')send()});
+setInterval(poll,2000); poll();
+
+const ANIM={sleep:'/assets/anims/sleep.mp4',phone:'/assets/anims/phone.mp4',
+  tv:'/assets/anims/tv.mp4',walk:'/assets/anims/walk.mp4'};
+const LABEL={sleep:'在休息',phone:'在看手机',tv:'在客厅看电视',walk:'在路上'};
+const ROOMPOS={'客厅':[42.5,57.5],'书房':[59.5,57.5],'阳台':[42,77.5],'鱼缸边':[60,77.5]};
+let prevLoc=null, walkUntil=0, curKey='', curVid=0, lastSig='';
+const vids=[document.getElementById('svideoA'),document.getElementById('svideoB')];
+function pickAnim(w){
+  const now=Date.now();
+  if(prevLoc && w.location!==prevLoc) walkUntil=now+5000;
+  prevLoc=w.location;
+  if(now<walkUntil) return 'walk';
+  const a=w.activity;
+  if(a==='rest') return 'sleep';
+  if(a==='browse'||a==='speak') return 'phone';
+  if(a==='think') return w.location==='客厅'?'tv':'phone';
+  if((w.segment==='夜里'||w.segment==='睡前') && w.status.sleepiness>=0.6) return 'sleep';
+  if(w.location==='客厅') return 'tv';
+  return 'phone';
+}
+function setAnim(key){
+  if(key===curKey) return;
+  curKey=key;
+  const next=vids[1-curVid], prev=vids[curVid];
+  if(next._h){ next.removeEventListener('loadeddata',next._h); next._h=null; }
+  if(next._e){ next.removeEventListener('error',next._e); next._e=null; }
+  const swap=()=>{
+    next._h=null;
+    if(curKey!==key) return;
+    next.classList.add('on'); prev.classList.remove('on');
+    curVid=1-curVid;
+    next.play().catch(()=>{});
+    prev.pause();
+  };
+  next._h=swap;
+  next._e=()=>{ next._e=null; if(curKey===key) curKey=''; };
+  next.addEventListener('error',next._e);
+  next.src=ANIM[key];
+  if(next.readyState>=2) swap();
+  else { next.addEventListener('loadeddata',swap); next.play().catch(()=>{}); }
+}
+let worldBusy=false, lastBtext='', lastLoc=null, moveSeq=0, lastRsig='';
+async function pollWorld(){
+  if(worldBusy) return;
+  worldBusy=true;
+  const dot=document.getElementById('netdot');
+  try{
+    const r=await fetch('/api/world');
+    if(!r.ok) throw new Error('http '+r.status);
+    const w=await r.json();
+    dot.style.display='none';
+    const rsig=(w.residents||[]).map(x=>x.character+'@'+x.location).join(',');
+    if(rsig!==lastRsig){
+      lastRsig=rsig;
+      const rbox=document.getElementById('rbox');
+      const seen=new Set();
+      (w.residents||[]).forEach((rw,i)=>{
+        const rp=ROOMPOS[rw.location]; if(!rp) return;
+        seen.add(rw.character);
+        let chip=rbox.querySelector('[data-name="'+rw.character+'"]');
+        if(!chip){
+          chip=document.createElement('div'); chip.className='rchip'; chip.dataset.name=rw.character;
+          const im=document.createElement('img'); im.src=Object.hasOwn(AVATARS,rw.character)?AVATARS[rw.character]:''; im.alt=rw.character;
+          const sp=document.createElement('span'); sp.textContent=rw.character;
+          chip.appendChild(im); chip.appendChild(sp); rbox.appendChild(chip);
+        }
+        chip.style.left='calc('+rp[0]+'% + '+(i%2? 48 : -48)+'px)';
+        chip.style.top=rp[1]+'%';
+      });
+      rbox.querySelectorAll('.rchip').forEach(el=>{ if(!seen.has(el.dataset.name)) el.remove(); });
+    }
+    const key=pickAnim(w);
+    let doing=(w.doing||'').trim();
+    if(doing.length>16) doing=doing.slice(0,16)+'…';
+    const btext= key==='walk'
+      ? w.character+' · 在路上，去'+w.location
+      : w.character+' · '+(doing||LABEL[key]||'在发呆');
+    const sig=w.location+'|'+key+'|'+btext;
+    if(sig===lastSig) return;
+    const pos=ROOMPOS[w.location];
+    if(!pos) return;
+    document.querySelectorAll('.zone').forEach(el=>{
+      el.classList.toggle('here', el.dataset.room===w.location);
+    });
+    const stage=document.getElementById('stage');
+    if(lastLoc===null){
+      stage.style.left=pos[0]+'%';
+      stage.style.top=pos[1]+'%';
+      stage.style.display='block';
+      lastLoc=w.location;
+    } else if(lastLoc!==w.location){
+      lastLoc=w.location;
+      const tk=++moveSeq;
+      stage.style.transition='opacity .35s ease';
+      stage.style.opacity='0';
+      setTimeout(()=>{
+        if(tk!==moveSeq) return;
+        stage.style.left=pos[0]+'%';
+        stage.style.top=pos[1]+'%';
+        stage.style.opacity='1';
+        setTimeout(()=>{ if(tk===moveSeq) stage.style.transition=''; },400);
+      },380);
+    }
+    setAnim(key);
+    if(btext!==lastBtext){
+      lastBtext=btext;
+      const bub=document.getElementById('bubble');
+      bub.textContent=btext;
+      bub.classList.remove('pop'); void bub.offsetWidth; bub.classList.add('pop');
+    }
+    lastSig=sig;
+  }catch(e){ dot.style.display='block'; }
+  finally{ worldBusy=false; }
+}
+setInterval(pollWorld,4000); pollWorld();
+</script></body></html>"""
+
+
+ADMIN_PAGE = """<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>赛博小院 · 管理页</title>
+<style>body{background:#1a1d23;color:#e8e8e8;font-family:sans-serif;
+max-width:640px;margin:2em auto;padding:0 1em;line-height:1.7}
+.card{background:#24272f;border-radius:8px;padding:1em 1.2em;margin:1em 0}
+button{background:#3a5f8a;color:#fff;border:0;border-radius:6px;
+padding:.5em 1.2em;margin-right:.6em;cursor:pointer}
+input{width:5em;background:#1a1d23;color:#e8e8e8;border:1px solid #555;
+border-radius:4px;padding:.3em}
+small{color:#999}</style></head><body>
+<h2>🐟 赛博小院 · 管理页</h2>
+<div class="card"><b>__NAME__</b>（id: __CID__）<br>
+模型：__MODEL__<br>
+位置：__LOCATION__ · 时段：__SEGMENT__<br>
+精力 __ENERGY__ · 困意 __SLEEPINESS__ · 无聊 __BOREDOM__ · 心情 __MOOD__<br>
+记忆 __MEMORIES__ 条 · 今日调用 __CALLS__ 次（约 __CHARS__ 字）</div>
+<div class="card"><b>行动配额（每天）</b><br>__QUOTA_ROWS__</div>
+<div class="card"><small>这里只能看、只能配环境，不能命令她做事——
+想让她做什么，去聊天室跟她说，她自己决定。（Tsuki 2026-11-29 定）
+本体只绑 127.0.0.1，公网靠两道口令门进（聊天 38625 /
+管理 49736，Tsuki 2026-11-29 定）。</small></div>
+<script>
+async function saveQuota(act){
+  const v = document.getElementById('q_'+act).value;
+  const r = await fetch('/admin/quotas',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({activity:act, limit:v})});
+  alert((await r.json()).msg || '已保存'); location.reload();
+}
+</script></body></html>"""
+
+
+AT_ALIASES = {"千文": "千问"}  # Tsuki 语音输入常把千问打成千文
+
+
+def _at_target(content, all_lives, main_life):
+    """点名直达：消息里 @了某位住户、或以某位住户的名字开头，
+    就由那位住户回复，不用等她自己的节律。@主住户或没点名
+    返回 None，走原来的主住户同步回复。只认最先出现的一位。"""
+    if not all_lives:
+        return None
+    low = content.lower()  # 英文名不分大小写（@kimi 也算点名）
+    found = None  # (位置, 名字)：开头点名位置记 -1，优先级最高
+    for name in all_lives:
+        aliases = [name] + [a for a, t in AT_ALIASES.items() if t == name]
+        for alias in aliases:
+            alow = alias.lower()
+            if low.startswith(alow):
+                rest = content[len(alias):len(alias) + 1]
+                # 名字后面得是空白/标点/结尾，不然"千文档"这种
+                # 词也会被别名误伤（Sol 评审）。
+                if rest == "" or rest.isspace() or \
+                        rest in "，。、！？!?：:~～·":
+                    if found is None or found[0] > -1:
+                        found = (-1, name)
+            idx = low.find("@" + alow)
+            if idx >= 0 and (found is None or idx < found[0]):
+                found = (idx, name)
+    if found is None:
+        return None
+    target = all_lives[found[1]]
+    return None if target is main_life else target
+
+
+def make_server(life, host="127.0.0.1", port=8765, admin_cfg=None,
+                residents=None, all_lives=None):
+    # 不再用一把大锁罩住整个聊天（含模型调用）：DB 操作自带锁
+    # （fish/db.py），模型调用在锁外，拉消息不会被一次聊天堵住。
+    quota_lock = threading.Lock()  # 管理页改配额的读-改-写串行锁
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _json(self, obj, code=200):
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/":
+                body = PAGE.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path.startswith("/api/messages"):
+                after = 0
+                if "after=" in self.path:
+                    try:
+                        after = int(self.path.split("after=")[1].split("&")[0])
+                    except ValueError:
+                        after = 0
+                msgs = life.db.messages_after(after)
+                self._json({"messages": msgs})
+            elif self.path.startswith("/stickers/"):
+                ref = self.path[len("/stickers/"):]
+                from urllib.parse import unquote
+                p = life.memes.resolve(unquote(ref))
+                if p is None:
+                    self._json({"error": "not found"}, 404)
+                    return
+                ctype = {".png": "image/png", ".jpg": "image/jpeg",
+                         ".jpeg": "image/jpeg", ".gif": "image/gif",
+                         ".webp": "image/webp"}.get(p.suffix.lower(),
+                                                    "application/octet-stream")
+                body = p.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path.startswith("/assets/"):
+                # 院子页面的素材（头像/全身图/四条动画）：固定目录 +
+                # 后缀白名单 + 防穿越，别的路径一律 404。
+                from pathlib import Path
+                from urllib.parse import unquote
+                root = Path(__file__).resolve().parent.parent / "assets"
+                rel = unquote(self.path[len("/assets/"):])
+                p = (root / rel).resolve()
+                ctype = {".png": "image/png", ".webp": "image/webp",
+                         ".jpg": "image/jpeg",
+                         ".mp4": "video/mp4"}.get(p.suffix.lower())
+                if (ctype is None or root not in p.parents
+                        or not p.is_file()):
+                    self._json({"error": "not found"}, 404)
+                    return
+                data = p.read_bytes()
+                start, end = 0, len(data) - 1
+                code = 200
+                rng = self.headers.get("Range", "")
+                if rng.startswith("bytes="):
+                    # Safari 等播放器要 Range 才肯起播（Sol 评审）
+                    try:
+                        a, _, b = rng[6:].partition("-")
+                        start = int(a) if a else 0
+                        end = int(b) if b else end
+                        end = min(end, len(data) - 1)
+                        assert 0 <= start <= end
+                        code = 206
+                    except Exception:
+                        start, end, code = 0, len(data) - 1, 200
+                body = data[start:end + 1]
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Accept-Ranges", "bytes")
+                if code == 206:
+                    self.send_header(
+                        "Content-Range",
+                        f"bytes {start}-{end}/{len(data)}")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path == "/admin":
+                self._admin_page()
+            elif self.path == "/api/world":
+                w = life.world_state()
+                w["residents"] = [lf.world_state() for lf in
+                                  (residents or {}).values()]
+                self._json(w)
+            elif self.path == "/api/state":
+                st = life.db.get_state("status", {})
+                plan = life.db.get_state("current_plan")
+                cands = life.eligible_candidates()
+                self._json({"status": st, "plan": plan,
+                            "memories": life.db.count(),
+                            "eligible_candidates": cands,
+                            "usage_today": life.usage_today(),
+                            "quotas": life.quota_status()})
+            else:
+                self._json({"error": "not found"}, 404)
+
+        def _read_json(self):
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+            except (TypeError, ValueError):
+                return None
+            # 负长度会一路读到 EOF，超限直接拒（Sol 总评审）。
+            if length < 0 or length > 65536:
+                return None
+            try:
+                data = json.loads(self.rfile.read(length) or b"{}")
+            except Exception:
+                return None
+            return data if isinstance(data, dict) else None
+
+        def _admin_page(self):
+            w = life.world_state()
+            st = w["status"]
+            usage = life.usage_today()
+            rows = ""
+            for act, q in life.quota_status().items():
+                rows += (f"{act}：已用 {q['used']} / 上限 "
+                         f"<input id='q_{act}' value='{q['limit']}'> "
+                         f"<button onclick=\"saveQuota('{act}')\">保存"
+                         f"</button><br>")
+            model = admin_cfg.get("model", "?") if admin_cfg else "?"
+            vals = {
+                "__NAME__": w["character"], "__CID__": life.db.cid,
+                "__MODEL__": model, "__LOCATION__": w["location"],
+                "__SEGMENT__": str(w["segment"]),
+                "__ENERGY__": round(st["energy"], 2),
+                "__SLEEPINESS__": round(st["sleepiness"], 2),
+                "__BOREDOM__": round(st["boredom"], 2),
+                "__MOOD__": round(st["mood"], 2),
+                "__MEMORIES__": life.db.count(),
+                "__CALLS__": usage["calls"],
+                "__CHARS__": usage["prompt_chars"] + usage["reply_chars"],
+                "__QUOTA_ROWS__": rows or "（未设配额）",
+            }
+            body = ADMIN_PAGE
+            for k, v in vals.items():
+                body = body.replace(k, str(v))
+            data = body.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self):
+            if self.path == "/admin/quotas":
+                data = self._read_json() or {}
+                act = data.get("activity", "")
+                try:
+                    limit = int(data.get("limit"))
+                    assert limit >= 0 and act in life.quotas
+                except Exception:
+                    self._json({"error": "bad quota"}, 400)
+                    return
+                saved = None
+                with quota_lock:
+                    life.quotas[act] = limit
+                    if admin_cfg and admin_cfg.get("config_path"):
+                        # 串行读-改-写 + 同目录临时文件原子替换，
+                        # 并发写不丢更新、写一半不留坏 JSON（Sol 总评审）。
+                        try:
+                            path = admin_cfg["config_path"]
+                            with open(path, encoding="utf-8") as f:
+                                cfg = json.load(f)
+                            char = cfg["characters"][
+                                admin_cfg["character"]]
+                            char.setdefault("quotas", {})[act] = limit
+                            fd, tmp = tempfile.mkstemp(
+                                dir=os.path.dirname(path), suffix=".tmp")
+                            with os.fdopen(fd, "w",
+                                           encoding="utf-8") as f:
+                                json.dump(cfg, f, ensure_ascii=False,
+                                          indent=2, sort_keys=True)
+                            os.replace(tmp, path)
+                            saved = True
+                        except Exception:
+                            saved = False
+                note = "" if saved is None else (
+                    "（已存盘）" if saved else
+                    "（内存已生效，但存盘失败，重启会恢复）")
+                self._json({"ok": True,
+                            "msg": f"{act} 上限改成 {limit}{note}"})
+                return
+            if self.path != "/api/send":
+                self._json({"error": "not found"}, 404)
+                return
+            data = self._read_json()
+            if data is None:
+                self._json({"error": "bad json"}, 400)
+                return
+            author = data.get("author", "")
+            content = (data.get("content") or "").strip()
+            if author not in ("Tsuki", "绯") or not content:
+                self._json({"error": "bad author/content"}, 400)
+                return
+            target = _at_target(content, all_lives, life)
+            if target is not None:
+                # 点名直达：先把来信落库、把她的看聊天水位推到来信
+                # 本身，再生成回复——水位用真实 id 不估算，且生成
+                # 期间节律 catchup 不会再抢同一条（Sol 评审）。
+                # 回复失败（reply None）水位不回滚：她已经"看过且
+                # 记住了"这条，只是没出声，按真人行为处理。
+                msg_id = target.db.add_message(author, content,
+                                               now=target.now())
+                target.db.set_state("last_seen_msg", msg_id)
+                reply = target.chat_reply(author, content,
+                                          incoming_stored=True)
+                if reply is not None:
+                    target.db.set_state("chat_anchor", msg_id)
+                self._json({"ok": True, "fish_reply": reply,
+                            "by": target.name})
+                return
+            reply = life.chat_reply(author, content)
+            self._json({"ok": True, "fish_reply": reply})
+
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def _should_wake(life, st):
+    """阈值触发（Tsuki 原插件的设计）：状态数值随时间涨，到线才唤醒
+    模型规划，没到线就只结算数值、不花模型的钱。没有定点闹钟——
+    Tsuki 2026-11-29 明确不要"固定一小时醒一次"，醒不醒全看数值。
+    极端值（困意拉满/精力见底）直接唤醒——不然她没过无聊线时，
+    明明该强制休息了却永远等不到执行（Sol 总评审）。"""
+    if st.get("sleepiness", 0) >= 0.85 or st.get("energy", 1) <= 0.08:
+        return True
+    return st.get("boredom", 0) >= 0.40 or st.get("sleepiness", 0) >= 0.75
+
+
+def life_loop(life, lock_free_tick=None, interval=1800, catchup=False):
+    """每 interval 秒结算一次状态；唤醒规划要过 _should_wake 的阈值，
+    已有计划则继续执行；反思自带重要度阈值，不受这里影响。
+    规划+执行抱在人物的 act_lock 里，和管理页手动动作串行。
+    catchup=True 的住户每轮先瞄一眼聊天室（chat_catchup），
+    主住户走 /api/send 同步回复，不开。"""
+    while True:
+        time.sleep(interval)
+        try:
+            if catchup:
+                try:
+                    life.chat_catchup()
+                except Exception as e:
+                    life._log_error("catchup", e)
+            st = life.tick()
+            with life.act_lock:
+                plan = life.db.get_state("current_plan")
+                if not plan and _should_wake(life, st):
+                    if life.make_plan():
+                        life.db.set_state("last_wake", life.now())
+                if life.db.get_state("current_plan"):
+                    life.act()
+            life.reflect_if_needed()
+        except Exception as e:
+            life._log_error("loop", e)

@@ -1,0 +1,728 @@
+"""大肥鱼的自主循环：感知 → 记忆 → 反思 → 规划 → 行动。
+
+依据 Generative Agents：反思由重要度累计触发；计划存回记忆流但与
+经历隔离；偏好先进候选区，攒够独立信号才有资格进身份卡。
+诚实纪律：没真看过的内容不写"看过"；模型失败只记系统状态，
+不冒充她说话、不写不存在的记忆。
+"""
+import json
+import re
+import threading
+import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from . import prompts
+from .llm import LLMError
+from .memes import MemeLib
+
+TZ = ZoneInfo("Asia/Shanghai")
+
+
+def _local(now):
+    """她的时间是北京时间，不能用容器本地时间（UTC，差 8 小时）。"""
+    return datetime.fromtimestamp(now, TZ)
+
+REFLECT_THRESHOLD_TRIAL = 40  # 试运行值，影子观测后由数据定
+
+# 世界模型（v3 轻量版）：先用文本区域，3D 小屋以后按这份区域表映射，
+# 引擎只给结构化世界状态（/api/world），表现层爱怎么画怎么画。
+ROOMS = ("客厅", "书房", "阳台", "鱼缸边")
+
+
+def _parse_json(text, fallback):
+    parsed = _parse_json_strict(text)
+    return fallback if parsed is None else parsed
+
+
+def _parse_json_strict(text):
+    """严格解析：返回 None 表示模型输出根本不是 JSON（失败），
+    与模型明确输出 []（有效空结果）区分开——反思水位只在后者
+    时才能推进（Sol 评审问题 1）。"""
+    m = re.search(r"\[.*\]|\{.*\}", text, re.S)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(0))
+    except Exception:
+        return None
+
+
+def _title_overlap(a, b):
+    """两个标题的字符二元组重合度，粗判内容是否同类/重复。"""
+    def grams(s):
+        s = re.sub(r"\s+", "", s)
+        return {s[i:i + 2] for i in range(len(s) - 1)} or {s}
+    ga, gb = grams(a), grams(b)
+    return len(ga & gb) / max(1, min(len(ga), len(gb)))
+
+
+def segment_of(hour):
+    if 6 <= hour < 11:
+        return "晨间"
+    if 11 <= hour < 18:
+        return "白日"
+    if 18 <= hour < 23:
+        return "傍晚"
+    return "睡前"
+
+
+class FishLife:
+    def __init__(self, db, llm, hotlist_fetch=None, now_fn=time.time,
+                 meme_root=None, quotas=None):
+        self.db = db
+        self.name = db.character_name
+        self.llm = llm
+        self.hotlist_fetch = hotlist_fetch
+        self.now = now_fn
+        self.memes = MemeLib(meme_root)
+        # 行动配额（每天每种活动最多几次，引擎层裁剪，模型说了不算；
+        # Tsuki 的设计）。None 或缺项 = 不限。
+        self.quotas = quotas or {}
+        # 同一人物的动作串行：生活循环与管理页手动动作共用这把锁，
+        # 不许两边同时执行/覆盖同一个计划（Sol 总评审）。
+        self.act_lock = threading.RLock()
+        self.db.seed_identity()
+        if self.db.get_state("status") is None:
+            self.db.set_state("status", {
+                "energy": 0.8, "sleepiness": 0.2, "boredom": 0.3,
+                "mood": 0.6, "last_tick": self.now()})
+        if self.db.get_state("reflect_cursor") is None:
+            self.db.set_state("reflect_cursor", 0)
+        if self.db.get_state("pref_candidates") is None:
+            self.db.set_state("pref_candidates", [])
+
+    # ---------- 基础 ----------
+
+    def _status(self):
+        return self.db.get_state("status")
+
+    def _save_status(self, st):
+        self.db.set_state("status", st)
+
+    def _log_error(self, where, err):
+        errs = self.db.get_state("errors", [])
+        errs.append({"where": where, "err": str(err), "at": self.now()})
+        self.db.set_state("errors", errs[-20:])
+
+    def _embed(self, text):
+        try:
+            return self.llm.embed(text)
+        except LLMError:
+            return None
+
+    def score_importance(self, content):
+        try:
+            out = self.llm.chat(
+                prompts.SCORE_IMPORTANCE.format(name=self.name,
+                                                content=content),
+                temperature=0)
+            m = re.search(r"(10|[1-9])", out)
+            return int(m.group(0)) if m else 3
+        except LLMError:
+            return 3
+
+    def perceive(self, content, type="observation", score=True, meta=None):
+        imp = self.score_importance(content) if score else 3
+        return self.db.add_memory(
+            content, type=type, importance=imp,
+            # 不打分的随手记（如挪窝）不值得花一次向量调用（Sol 建议）。
+            embedding=self._embed(content) if score else None,
+            meta=meta, now=self.now())
+
+    # ---------- 状态推进 ----------
+
+    def tick(self):
+        st = self._status()
+        now = self.now()
+        hours = max(0.0, (now - st["last_tick"]) / 3600.0)
+        hour = _local(now).hour
+        # 状态不再是匀速计时器（Sol 意见 2026-11-29）：tick 只结算
+        # 闲置的缓慢变化，精力/无聊的大头由活动本身消耗与缓解。
+        st["energy"] = max(0.0, st["energy"] - 0.01 * hours)
+        st["boredom"] = min(1.0, st["boredom"] + 0.06 * hours)
+        if hour >= 23 or hour < 6:
+            st["sleepiness"] = min(1.0, st["sleepiness"] + 0.12 * hours)
+        else:
+            st["sleepiness"] = max(0.0, st["sleepiness"] - 0.04 * hours)
+        # 心情有惯性：慢慢回到基线，不被单个事件永久定住。
+        st["mood"] = st["mood"] + (0.5 - st["mood"]) * min(1.0, 0.08 * hours)
+        st["last_tick"] = now
+        st["segment"] = segment_of(hour)
+        self._save_status(st)
+        return st
+
+    # ---------- 感知：热榜 ----------
+
+    def _react_to_item(self, item):
+        """对一条已选定的热榜条目反应并落记忆。只对标题+简介反应，
+        没看过正文不许写"看过"。"""
+        try:
+            reaction = self.llm.chat(prompts.READ_ITEM.format(
+                name=self.name,
+                title=item["title"], desc=item.get("desc", "")),
+                temperature=0.7)
+        except LLMError as e:
+            self._log_error("read", e)
+            return None
+        # 无聊看内容新不新鲜：先算跟最近看过的标题像不像（必须在
+        # 本条落库之前算，不然会跟自己比成"重复"）。
+        recent_titles = []
+        for m in self.db.recent(6, types=("observation",)):
+            mm = re.search(r"《(.+?)》", m["content"])
+            if mm:
+                recent_titles.append(mm.group(1))
+        novel = all(_title_overlap(item["title"], t) < 0.35
+                    for t in recent_titles)
+        mid = self.perceive(
+            f"刷到一条《{item['title']}》：{reaction}",
+            meta={"source_title": item["title"],
+                  "source_id": item.get("id", "")})
+        st = self._status()
+        st["boredom"] = max(0.0, st["boredom"] - (0.25 if novel else 0.02))
+        self._save_status(st)
+        return mid
+
+    def _remember_curious(self, item):
+        """把好奇的条目记进未完事项：下一轮计划能凭稳定 id 续接，
+        而不是只留一句"想去看"的承诺（Sol 评审问题 4）。"""
+        items = self.db.get_state("open_items", [])
+        if not any(o.get("id") == item.get("id") for o in items):
+            items.append({"id": item.get("id", ""), "title": item["title"],
+                          "status": "curious", "at": self.now()})
+            self.db.set_state("open_items", items[-10:])
+
+    def _close_open_item(self, item_id):
+        items = self.db.get_state("open_items", [])
+        items = [o for o in items if o.get("id") != item_id]
+        self.db.set_state("open_items", items)
+
+    def perceive_hotlist(self, target_id=None):
+        """刷热榜。target_id 给了就直接续看那一条（计划续接）；
+        没给就重新挑。挑到感兴趣的先记进未完事项。"""
+        if not self.hotlist_fetch:
+            return None
+        try:
+            items = self.hotlist_fetch()
+        except Exception as e:
+            self._log_error("hotlist", e)
+            return None
+        if not items:
+            return None
+        if target_id:
+            match = [it for it in items if it.get("id") == target_id]
+            if not match:
+                self.perceive(
+                    f"想看的那条（{target_id}）已经不在热榜上了",
+                    score=False)
+                self._close_open_item(target_id)
+                return []
+            mid = self._react_to_item(match[0])
+            self._close_open_item(target_id)
+            return [mid] if mid is not None else None
+        identity = self.db.get_identity("preferences", "（还没长出明确喜好）")
+        listing = "\n".join(
+            f"{i}. {it['title']}" for i, it in enumerate(items))
+        try:
+            out = self.llm.chat(prompts.PICK_INTERESTING.format(
+                name=self.name,
+                identity=identity, items=listing), temperature=0.3)
+            picks = _parse_json(out, [])
+        except LLMError as e:
+            self._log_error("pick", e)
+            return None
+        st = self._status()
+        if not picks:
+            st["boredom"] = min(1.0, st["boredom"] + 0.1)
+            self._save_status(st)
+            self.perceive("刷了一圈热榜，没看到感兴趣的", score=False)
+            return []
+        if picks[0] < 0 or picks[0] >= len(items):
+            # 模型给了越界编号：记错，不崩，计划照常清理。
+            self._log_error("pick", f"pick out of range: {picks[0]}")
+            return []
+        top = items[picks[0]]
+        self._remember_curious(top)
+        mid = self._react_to_item(top)
+        return [mid] if mid is not None else None
+
+    # ---------- 反思 ----------
+
+    def _importance_since_cursor(self):
+        cursor = self.db.get_state("reflect_cursor", 0)
+        with self.db.lock:
+            rows = self.db.conn.execute(
+                "SELECT COALESCE(SUM(importance), 0) FROM memories"
+                " WHERE id > ? AND character_id = ?"
+                " AND type NOT IN ('plan', 'reflection')",
+                (cursor, self.db.cid)).fetchone()
+        return rows[0]
+
+    def reflect_if_needed(self, force=False):
+        total = self._importance_since_cursor()
+        threshold = self.db.get_state("reflect_threshold",
+                                      REFLECT_THRESHOLD_TRIAL)
+        if not force and total < threshold:
+            return {"triggered": False, "accumulated": total}
+        pool = self.db.recent(100, types=("observation", "chat",
+                                          "reflection"))
+        if not pool:
+            return {"triggered": False, "accumulated": total}
+        # 本轮输入上界：只处理进提示词的这些记忆。反思期间新来的
+        # 聊天（id 大于 upper）不属于本轮，水位不许划过它们。
+        upper = max(m["id"] for m in pool)
+        listing = "\n".join(f"#{m['id']} {m['content']}" for m in pool)
+        try:
+            q_out = self.llm.chat(prompts.REFLECT_QUESTIONS.format(
+                name=self.name, memories=listing), temperature=0.5)
+        except LLMError as e:
+            self._log_error("reflect_q", e)
+            return {"triggered": False, "accumulated": total}
+        questions = _parse_json_strict(q_out)
+        if questions is None:
+            # 模型输出不是 JSON：这是失败，不是"没有新洞见"，
+            # 水位不动，下轮重跑同一批记忆。
+            self._log_error("reflect_q", "questions not json")
+            return {"triggered": False, "accumulated": total}
+        pool_by_id = {m["id"]: m for m in pool}
+        new_insights = []
+        answered = 0  # 至少一个问题拿到可解析的回答，才算有效跑完
+        for q in questions[:3]:
+            try:
+                i_out = self.llm.chat(prompts.REFLECT_INSIGHTS.format(
+                    name=self.name,
+                    question=q, memories=listing), temperature=0.5)
+            except LLMError as e:
+                self._log_error("reflect_i", e)
+                continue
+            insights = _parse_json_strict(i_out)
+            if insights is None:
+                self._log_error("reflect_i", "insights not json")
+                continue
+            answered += 1
+            for ins in insights:
+                ev = [i for i in ins.get("evidence", []) if i in pool_by_id]
+                if not ev:
+                    continue  # 没有真实依据的洞见不落库
+                text = ins.get("insight", "").strip()
+                if not text:
+                    continue
+                mid = self.db.add_memory(
+                    text, type="reflection", importance=7,
+                    embedding=self._embed(text),
+                    meta={"question": q, "evidence": ev}, now=self.now())
+                new_insights.append(mid)
+                self._maybe_candidate(text, ev, pool_by_id)
+        if not answered:
+            # 全部问题都失败/格式错误：水位不动，别偷偷丢记忆。
+            return {"triggered": False, "accumulated": total}
+        # 有效跑完一轮（含判定无新洞见）才推进水位，且只推到本轮
+        # 输入上界，不推到反思结束时的全库最大 id。
+        self.db.set_state("reflect_cursor", upper)
+        return {"triggered": True, "insights": new_insights}
+
+    def _root_evidence(self, ids, pool_by_id, depth=0, visited=None):
+        """把证据展开到最原始的记忆：证据若本身是反思，就换成那条
+        反思的证据，递归到底。防的是同一条原始记忆被反复转述、
+        冒充多个独立信号（Sol 评审问题 5）。
+        返回 (roots, complete)：遇到环、或深过上限还没展到底，
+        complete=False，这条候选的证据算"没确认"，不许拿去凑独立
+        信号（Sol 评审 V2 问题 4）。"""
+        if visited is None:
+            visited = set()
+        roots = set()
+        complete = True
+        for i in ids:
+            if i in visited:
+                complete = False  # 证据成环，确认不了
+                continue
+            m = pool_by_id.get(i) or self.db.get_memory(i)
+            if not m:
+                continue
+            meta = m.get("meta") or {}
+            if isinstance(meta, str):
+                try:
+                    meta = json.loads(meta)
+                except Exception:
+                    meta = {}
+            if not isinstance(meta, dict):
+                meta = {}
+            ev = meta.get("evidence") if m["type"] == "reflection" else None
+            if ev:
+                if depth >= 10:
+                    complete = False  # 链太长，没展到底，不冒充根
+                    continue
+                sub, ok = self._root_evidence(
+                    ev, pool_by_id, depth + 1, visited | {i})
+                roots |= sub
+                complete = complete and ok
+            else:
+                roots.add(i)
+        return roots, complete
+
+    def _maybe_candidate(self, text, evidence_ids, pool_by_id):
+        try:
+            out = self.llm.chat(prompts.PREFERENCE_CHECK.format(
+                name=self.name, insight=text), temperature=0)
+        except LLMError:
+            return
+        if "是" not in out:
+            return
+        cands = self.db.get_state("pref_candidates", [])
+        today = _local(self.now()).strftime("%Y-%m-%d")
+        roots, complete = self._root_evidence(evidence_ids, pool_by_id)
+        cands.append({"text": text, "evidence": evidence_ids,
+                      "roots": sorted(roots), "roots_complete": complete,
+                      "date": today, "status": "pending"})
+        self.db.set_state("pref_candidates", cands)
+
+    def eligible_candidates(self):
+        """同一偏好在不同日期有独立信号，才够格进身份卡（仍需人确认）。
+        独立的定义：两条候选追溯到的原始记忆完全不重叠——同一条
+        记忆隔天被重述、或经反思转手，都只算一个信号。证据没展
+        到底（成环/链太长）的候选不参与判定；升级前没存 roots 的
+        旧候选现算现存（Sol 评审 V2 问题 4、5）。"""
+        cands = self.db.get_state("pref_candidates", [])
+        changed = False
+        for c in cands:
+            if "roots" not in c:
+                roots, complete = self._root_evidence(c["evidence"], {})
+                c["roots"] = sorted(roots)
+                c["roots_complete"] = complete
+                changed = True
+        if changed:
+            self.db.set_state("pref_candidates", cands)
+        eligible = []
+        for i, c in enumerate(cands):
+            if c["status"] != "pending" or not c.get("roots_complete"):
+                continue
+            c_roots = set(c["roots"])
+            for j, o in enumerate(cands):
+                if i == j or o["status"] != "pending":
+                    continue
+                if not o.get("roots_complete"):
+                    continue
+                if o["date"] == c["date"] or not _similar(c["text"],
+                                                          o["text"]):
+                    continue
+                o_roots = set(o["roots"])
+                if c_roots and o_roots and not (c_roots & o_roots):
+                    eligible.append(c)
+                    break
+        return eligible
+
+    # ---------- 规划与行动 ----------
+
+    def make_plan(self):
+        st = self._status()
+        identity = self.db.get_identity("preferences", "（还没长出明确喜好）")
+        open_items = self.db.get_state("open_items", [])
+        recent = self.db.recent(15, types=("observation", "chat",
+                                           "reflection"))
+        listing = "\n".join(m["content"] for m in recent) or "（暂无）"
+        # 把今天已用完的活动提前告诉规划器，免得她反复计划刷榜、
+        # 又被配额裁成休息、白白无聊（Sol 建议）。
+        labels = {"browse": "看热榜", "speak": "主动开口"}
+        today = _local(self.now()).strftime("%Y-%m-%d")
+        used_up = [labels.get(a, a) for a, lim in self.quotas.items()
+                   if self.db.action_count(a, today) >= int(lim)]
+        limits = ("、".join(used_up) + "（今天次数已用完，别再安排）"
+                  if used_up else "（无）")
+        try:
+            out = self.llm.chat(prompts.MAKE_PLAN.format(
+                name=self.name,
+                segment=st.get("segment", "白日"),
+                limits=limits,
+                place=self.location(),
+                state=json.dumps(st, ensure_ascii=False),
+                identity=identity,
+                open_items=json.dumps(open_items, ensure_ascii=False),
+                memories=listing), temperature=0.6)
+            plan = _parse_json(out, None)
+        except LLMError as e:
+            self._log_error("plan", e)
+            return None
+        if not plan or plan.get("activity") not in (
+                "browse", "rest", "think", "speak"):
+            return None
+        plan["made_at"] = self.now()
+        pid = self.db.create_plan(plan, now=self.now())
+        return {**plan, "id": pid}
+
+    def act(self):
+        with self.act_lock:
+            return self._act_inner()
+
+    def _act_inner(self):
+        plan = self.db.get_state("current_plan")
+        if not plan:
+            plan = self.make_plan()
+            if not plan:
+                return None
+        activity = plan.get("activity")
+        st = self._status()
+        try:
+            # 硬兜底（Sol 意见 2026-11-29）：困意拉满或精力见底时，
+            # 不管计划写了什么，先休息——软倾向管平时，极端值不商量。
+            if activity != "rest" and (st["sleepiness"] >= 0.85
+                                       or st["energy"] <= 0.08):
+                self.perceive("实在撑不住了，脑子已经转不动，先休息一下。",
+                              score=False)
+                activity = "rest"
+            # 配额准入：日期在这一刻定死，查余额+占名额一步完成；
+            # 没占到就改休息。占到了但没看到有效热榜，执行后退名额。
+            browse_date = None
+            if activity == "browse" and "browse" in self.quotas:
+                browse_date = _local(self.now()).strftime("%Y-%m-%d")
+                if not self.db.try_consume_action(
+                        "browse", browse_date, self.quotas["browse"]):
+                    activity = "rest"
+                    browse_date = None
+            # 换地方：计划里写了去处且和现在不同，就真的挪过去，
+            # 挪动本身是引擎确认的事实，记一条不打分的记忆。
+            place = plan.get("place")
+            # 被硬兜底/配额裁成休息的，就别再大老远挪窝了（Sol 建议）。
+            forced_rest = (activity == "rest"
+                           and plan.get("activity") != "rest")
+            if (not forced_rest and place in ROOMS
+                    and place != self.location()):
+                self.db.set_state("location", place)
+                self.perceive(f"来到{place}。", score=False)
+            if activity == "rest":
+                st["energy"] = min(1.0, st["energy"] + 0.25)
+                st["sleepiness"] = max(0.0, st["sleepiness"] - 0.3)
+                st["boredom"] = min(1.0, st["boredom"] + 0.03)
+                self._save_status(st)
+                return "rested"
+            if activity == "browse":
+                # 计划里带了 target_id 就续看那一条，否则重新挑。
+                try:
+                    r = self.perceive_hotlist(
+                        target_id=plan.get("target_id"))
+                except Exception:
+                    # 占了名额却异常退出，名额要退回去（Sol 总评审）。
+                    if browse_date:
+                        self.db.release_action("browse", browse_date)
+                    raise
+                if r is None and browse_date:
+                    self.db.release_action("browse", browse_date)
+                if r is not None:
+                    st = self._status()
+                    st["energy"] = max(0.0, st["energy"] - 0.06)
+                    self._save_status(st)
+                return "browsed" if r is not None else None
+            if activity == "think":
+                r = self.reflect_if_needed(force=True)
+                st = self._status()
+                st["energy"] = max(0.0, st["energy"] - 0.04)
+                st["boredom"] = max(0.0, st["boredom"] - 0.05)
+                self._save_status(st)
+                return "reflected" if r.get("triggered") else "thought"
+            if activity == "speak":
+                r = self.try_speak()
+                if r is not None:
+                    st = self._status()
+                    st["energy"] = max(0.0, st["energy"] - 0.03)
+                    st["boredom"] = max(0.0, st["boredom"] - 0.08)
+                    self._save_status(st)
+                return r
+            return None
+        finally:
+            # 无论成败、抛错与否，计划本轮都已处理完，不许留着
+            # 下轮重复执行（Sol 评审问题 4：越界编号曾让旧计划残留）。
+            if plan.get("id"):
+                self.db.complete_plan(plan["id"])
+            else:
+                self.db.set_state("current_plan", None)
+
+    # ---------- 世界状态（v3） ----------
+
+    def location(self):
+        return self.db.get_state("location", "客厅")
+
+    def world_state(self):
+        """给表现层（聊天页/以后的 3D 小屋）的结构化世界状态：
+        谁在哪、在干什么、状态如何。不含私有记忆与反思原文。"""
+        st = self._status()
+        plan = self.db.get_state("current_plan") or {}
+        return {
+            "character": self.db.character_name,
+            "location": self.location(),
+            "rooms": list(ROOMS),
+            "segment": st.get("segment"),
+            "status": {k: st.get(k) for k in
+                       ("energy", "sleepiness", "boredom", "mood")},
+            "activity": plan.get("activity"),
+            "doing": plan.get("detail"),
+        }
+
+    # ---------- 配额与用量（v3） ----------
+
+    def _quota_ok(self, activity):
+        limit = self.quotas.get(activity)
+        if limit is None:
+            return True
+        today = _local(self.now()).strftime("%Y-%m-%d")
+        return self.db.action_count(activity, today) < int(limit)
+
+    def quota_status(self):
+        today = _local(self.now()).strftime("%Y-%m-%d")
+        return {a: {"used": self.db.action_count(a, today), "limit": lim}
+                for a, lim in self.quotas.items()}
+
+    def usage_today(self):
+        lt = _local(self.now())
+        midnight = lt.replace(hour=0, minute=0, second=0, microsecond=0)
+        return self.db.usage_since(midnight.timestamp())
+
+    def _someone_spoke_recently(self):
+        with self.db.lock:
+            last = self.db.conn.execute(
+                "SELECT created_at FROM messages ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        return bool(last and self.now() - last[0] < 1800)
+
+    def try_speak(self):
+        today = _local(self.now()).strftime("%Y-%m-%d")
+        # 主动开口也走配额（管理页可配 speak，缺省每天 1 次）：
+        # 先占名额，哪一步没走通都把名额退回去。
+        limit = int(self.quotas.get("speak", 1))
+        if not self.db.try_consume_action("speak", today, limit):
+            return None
+        if self._someone_spoke_recently():
+            self.db.release_action("speak", today)
+            return None  # 刚有人聊过，让路
+        plan = self.db.get_state("current_plan") or {}
+        recent = self.db.recent(8, types=("observation", "reflection"))
+        listing = "\n".join(m["content"] for m in recent) or "（暂无）"
+        try:
+            line = self.llm.chat(
+                f"你就是{self.name}，刚想主动在聊天室说句话。"
+                f"你刚才在忙/想的事：{plan.get('detail', '')}。"
+                f"最近的记忆：{listing}。"
+                "说一句自然的、像真人随口分享的话，不要提你是AI。"
+                "只输出这句话。", temperature=0.8)
+        except LLMError as e:
+            self._log_error("speak", e)
+            self.db.release_action("speak", today)
+            return None
+        # 落库前再查一次静默窗口：生成期间有人说话了，这句就作废，
+        # 别顶着人家的消息硬开口（Sol 评审问题 2 已复现的场景）。
+        # 复查和落库抱在同一把锁里，中间插不进新消息（Sol 评审 V2
+        # 问题 2：之前两次检查之间仍有竞态窗口）。
+        with self.db.lock:
+            if self._someone_spoke_recently():
+                self.db.release_action("speak", today)
+                return None
+            self.db.add_message(self.name, line, now=self.now())
+        self.perceive(f"我主动在聊天室说：{line}", type="chat")
+        return "spoke"
+
+    # ---------- 聊天 ----------
+
+    def chat_reply(self, author, text, incoming_stored=False):
+        if not incoming_stored:
+            self.db.add_message(author, text, now=self.now())
+        self.perceive(f"{author}对我说：{text}", type="chat")
+        query_vec = self._embed(text)
+        recalled = self.db.retrieve(query_vec=query_vec, k=6,
+                                    now=self.now())
+        memories = "\n".join(m["content"] for m in recalled) or "（暂无）"
+        history_rows = self.db.recent_messages(8)
+        history = "\n".join(f"{m['author']}：{m['content']}"
+                             for m in history_rows)
+        identity = f"你叫{self.name}。" + self.db.get_identity(
+            "preferences", "")
+        plan = self.db.get_state("current_plan") or {}
+        catalog = self.memes.catalog_text()
+        stickers = ""
+        if catalog:
+            stickers = ("\n你还有这些表情包，聊到兴头上可以发一个："
+                        "想发就在回复的最后单独加上 &&分类名&&，"
+                        "不想发就别加。\n" + catalog)
+        try:
+            reply = self.llm.chat(prompts.CHAT_REPLY.format(
+                name=self.name,
+                identity=identity,
+                state=json.dumps(self._status(), ensure_ascii=False),
+                plan=plan.get("detail", "（暂无）"),
+                memories=memories, history=history,
+                author=author, text=text,
+                stickers=stickers), temperature=0.8)
+        except LLMError as e:
+            self._log_error("chat", e)
+            return None  # 失败就沉默，不冒充她说话
+        # 表情包标记 &&分类&&：只认回复末尾的。分类在清单里，就是她
+        # 想发表情包——取不到图（包还没传完）也必须把标记摘掉，绝不
+        # 能露给人看；分类不在清单里才当正文原样保留（Sol 评审 V2
+        # 问题 3 的本意是防误删正文，不是留着标记等人看）。
+        m = re.search(r"&&([^&]+)&&\s*$", reply) if catalog else None
+        cat = m.group(1).strip() if m else None
+        known = cat in self.memes.categories() if cat else False
+        ref = self.memes.pick(cat) if known else None
+        if m and known:
+            reply = reply[:m.start()].strip()
+            note = f"（还发了个「{cat}」表情包）" if ref else ""
+            if reply:
+                self.db.add_message(self.name, reply, now=self.now())
+            if ref:
+                self.db.add_message(
+                    self.name, f"[[sticker:{ref}]]", now=self.now())
+            self.perceive(f"我回复{author}：{reply}{note}", type="chat")
+            return reply
+        self.db.add_message(self.name, reply, now=self.now())
+        self.perceive(f"我回复{author}：{reply}", type="chat")
+        return reply
+
+    def chat_catchup(self):
+        """住户版"看聊天"：跟着自己的生活节律瞄一眼聊天室，有新话、
+        值得接就回一句（Tsuki 2026-11-29 定的方向：看聊天框跟节律走，
+        不是被 @ 就秒回）。主住户大肥鱼走 /api/send 同步回复，不走这里。
+        防刷屏三道闸：只回 1 小时内的话；chat 日配额；住户之间的话，
+        自上一条人类消息以来我已接过一次就不再接，等人先开口。"""
+        last_seen = int(self.db.get_state("last_seen_msg") or 0)
+        rows = self.db.messages_after(last_seen, limit=200)
+        if not rows:
+            return None
+        # 无论回不回都推进水位，不重复处理老消息
+        self.db.set_state("last_seen_msg", rows[-1]["id"])
+        cands = [r for r in rows if r["author"] != self.name
+                 and not str(r["content"]).startswith("[[sticker:")]
+        if not cands:
+            return None
+        latest = cands[-1]
+        if self.now() - latest["created_at"] > 3600:
+            return None
+        human_ids = [r["id"] for r in rows
+                     if r["author"] in ("Tsuki", "绯")]
+        last_human = human_ids[-1] if human_ids else 0
+        anchor = int(self.db.get_state("chat_anchor") or 0)
+        if latest["author"] not in ("Tsuki", "绯") \
+                and anchor and anchor >= last_human:
+            return None  # 这轮已经接过住户的话了，等人先说
+        today = _local(self.now()).strftime("%Y-%m-%d")
+        limit = int(self.quotas.get("chat", 10))
+        if not self.db.try_consume_action("chat", today, limit):
+            return None
+        try:
+            reply = self.chat_reply(latest["author"], latest["content"],
+                                    incoming_stored=True)
+        except Exception as e:
+            # chat_reply 内部已吞掉模型错误返回 None；还能抛出来的
+            # 只剩库操作异常——名额退回去，别白扣（Sol 多住户评审）。
+            self.db.release_action("chat", today)
+            self._log_error("catchup", e)
+            return None
+        if reply is None:
+            self.db.release_action("chat", today)
+            return None
+        self.db.set_state("chat_anchor", last_human or latest["id"])
+        return "replied"
+
+
+def _similar(a, b):
+    """粗糙的文本相似度：字符二元组重合率。"""
+    def grams(s):
+        return {s[i:i + 2] for i in range(len(s) - 1)} or {s}
+    ga, gb = grams(a), grams(b)
+    return len(ga & gb) / max(1, min(len(ga), len(gb))) > 0.45

@@ -1,0 +1,24 @@
+{
+  "characters": {
+    "大肥鱼": {
+      "id": "fish",
+      "kind": "openai_http",
+      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "model": "deepseek-v4.1-flash-1017",
+      "api_key_env": "FISH_LLM_KEY",
+      "embed_base_url": "https://api.siliconflow.cn/v1",
+      "embed_model": "BAAI/bge-large-zh-v1.5",
+      "embed_dimensions": 1024,
+      "embed_api_key_env": "FISH_EMBED_KEY",
+      "quotas": {
+        "browse": 30,
+        "speak": 1
+      }
+    }
+  },
+  "server": {
+    "port": 8765,
+    "tick_secs": 1800,
+    "meme_root": "/home/fei/cyberyard/packs"
+  }
+}
