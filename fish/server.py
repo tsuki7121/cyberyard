@@ -21,7 +21,11 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 #layout{position:relative;flex:1;min-height:0;margin-bottom:58px;overflow:hidden}
 .scenebg{position:absolute;inset:-24px;background:url(/assets/rooms/media-generation-yard-map-fei-0-cf892774-63a1-4d25-b84b-e97d0895798a.webp) center/cover;filter:blur(18px) brightness(.5) saturate(1.15);z-index:0}
 #housewrap{position:absolute;z-index:1;top:50%;left:calc((100% - 400px)/2);transform:translate(-50%,-50%);width:min(calc(100% - 416px),calc((100dvh - 120px)*1.7778));aspect-ratio:16/9}
-#housepic{width:100%;display:block;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.45)}
+#housepic{width:100%;display:block;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.45);transition:opacity .25s}
+#maptabs{position:absolute;left:10px;top:8px;z-index:5;display:flex;gap:6px}
+.mtab{font:inherit;font-size:12px;color:#ffe9c9;background:rgba(20,16,28,.55);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:2px 10px;cursor:pointer}
+.mtab.on{background:rgba(255,176,102,.88);color:#2a1608;border-color:transparent;font-weight:600}
+.mtab .cnt{opacity:.8;font-size:11px}
 .zone{position:absolute;border-radius:6px;background:rgba(8,12,20,.34);transition:background .5s ease,box-shadow .5s ease;pointer-events:none;z-index:1}
 .zone.here{background:rgba(0,0,0,0);box-shadow:inset 0 0 0 2px rgba(245,158,11,.75),inset 0 0 26px rgba(245,158,11,.22)}
 .zname{position:absolute;z-index:2;font-size:11px;background:rgba(0,0,0,.38);color:#fff;padding:1px 7px;border-radius:999px;pointer-events:none;transform:translate(-50%,-100%);transition:background .4s}
@@ -68,6 +72,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 <div class="scenebg"></div>
 <div id="housewrap">
 <img id="housepic" src="/assets/rooms/media-generation-yard-map-fei-0-cf892774-63a1-4d25-b84b-e97d0895798a.webp" alt="赛博小院" width="1920" height="1080">
+<div id="maptabs"></div>
 <div id="daynight"></div>
 <canvas id="wxcanvas"></canvas><div id="wxlabel"></div>
 <div id="labels"></div>
@@ -141,7 +146,7 @@ const ANIM={sleep:'/assets/anims-alpha/sleep.webm',phone:'/assets/anims-alpha/ph
   tv:'/assets/anims-alpha/tv.webm',walk:'/assets/anims-alpha/walk.webm'};
 const LABEL={sleep:'在休息',phone:'在看手机',tv:'在客厅看电视',walk:'在路上'};
 const LEGACY2ID={'客厅':'living_room','书房':'study','阳台':'yard','鱼缸边':'living_room'};
-let LOC=null, locById={}, edgeByPair={};
+let LOC=null, locById={}, edgeByPair={}, curMap='M1';
 let serverSkew=0;
 function edgeKey(a,b){ return a+'|'+b; }
 async function loadLoc(){
@@ -150,19 +155,51 @@ async function loadLoc(){
     LOC=await r.json();
     for(const l of LOC.locations) locById[l.id]=l;
     for(const e of LOC.edges){ edgeByPair[edgeKey(e.a,e.b)]=e; edgeByPair[edgeKey(e.b,e.a)]=e; }
-    const pic=document.getElementById('housepic');
-    pic.src=LOC.maps[0].image;
-    document.querySelector('.scenebg').style.backgroundImage='url('+LOC.maps[0].image+')';
-    const lab=document.getElementById('labels');
-    for(const l of LOC.locations){
-      const a=l.anchors.M1; if(!a) continue;
-      const d=document.createElement('div');
-      d.className='zname'; d.dataset.id=l.id;
-      d.style.left=(a.foot[0]/19.2)+'%';
-      d.style.top=(a.foot[1]/10.8-3.6)+'%';
-      d.textContent=l.name; lab.appendChild(d);
-    }
+    buildTabs();
+    setMap('M1');
   }catch(e){}
+}
+function buildTabs(){
+  const box=document.getElementById('maptabs'); box.innerHTML='';
+  for(const m of LOC.maps){
+    const b=document.createElement('button');
+    b.className='mtab'; b.dataset.map=m.id;
+    b.innerHTML=m.name+' <span class="cnt"></span>';
+    b.addEventListener('click',()=>setMap(m.id));
+    box.appendChild(b);
+  }
+}
+function buildLabels(){
+  const lab=document.getElementById('labels'); lab.innerHTML='';
+  for(const l of LOC.locations){
+    const a=l.anchors[curMap]; if(!a) continue;
+    const d=document.createElement('div');
+    d.className='zname'; d.dataset.id=l.id;
+    d.style.left=(a.foot[0]/19.2)+'%';
+    d.style.top=(a.foot[1]/10.8-3.6)+'%';
+    d.textContent=l.name; lab.appendChild(d);
+  }
+  if(lastWorld){
+    const ew=advanceLocal(lastWorld);
+    document.querySelectorAll('.zname').forEach(el=>el.classList.toggle('here', el.dataset.id===ew.location_id));
+  }
+}
+function setMap(id){
+  if(!LOC) return;
+  const m=LOC.maps.find(x=>x.id===id); if(!m) return;
+  curMap=id;
+  const pic=document.getElementById('housepic');
+  pic.style.opacity=0;
+  const pre=new Image();
+  pre.onload=()=>{ pic.src=m.image; pic.style.opacity=1; };
+  pre.src=m.image;
+  document.querySelector('.scenebg').style.backgroundImage='url('+m.image+')';
+  document.querySelectorAll('.mtab').forEach(b=>b.classList.toggle('on', b.dataset.map===id));
+  const wxOn = id==='M1';
+  document.getElementById('wxcanvas').style.display=wxOn?'':'none';
+  document.getElementById('wxlabel').style.display=wxOn?'':'none';
+  buildLabels();
+  lastSig='';
 }
 function advanceLocal(w){
   /* 客户端版 advance：行程按本地（已校时）时钟走完时，先按到达处理，
@@ -180,26 +217,28 @@ function advanceLocal(w){
   }
   return w;
 }
-function anchorOf(id){ const l=locById[id]; if(!l) return null; const a=l.anchors.M1; return a? a.foot : null; }
-function posAt(w){
+function anchorOf(id,mapId){ const l=locById[id]; if(!l) return null; const a=l.anchors[mapId||curMap]; return a? a.foot : null; }
+function posAt(w,mapId){
   /* 与后端 world.position_px 同一套算法，客户端逐帧算，免得 4 秒一跳。
-     时间用服务器时钟（serverSkew 校正），防两边表不一致。 */
+     时间用服务器时钟（serverSkew 校正），防两边表不一致。
+     跨图：当前路段两端在这张图上没锚点就返回 null（人在图外/门洞里）。 */
+  mapId=mapId||curMap;
   if(!LOC || !w.location_id) return null;
-  if(!w.movement) return anchorOf(w.location_id);
+  if(!w.movement) return anchorOf(w.location_id,mapId);
   const now=Date.now()/1000-serverSkew;
   const mv=w.movement;
   let seg=mv.seg_index, segStart=mv.seg_started_at, segSecs=mv.seg_seconds;
   while(now-segStart>=segSecs){
     segStart+=segSecs; seg++;
-    if(seg>=mv.edge_path.length-1) return anchorOf(mv.to);
+    if(seg>=mv.edge_path.length-1) return anchorOf(mv.to,mapId);
     const e=edgeByPair[edgeKey(mv.edge_path[seg],mv.edge_path[seg+1])];
-    if(!e) return anchorOf(mv.to);
+    if(!e) return anchorOf(mv.to,mapId);
     segSecs=e.seconds;
   }
   const e=edgeByPair[edgeKey(mv.edge_path[seg],mv.edge_path[seg+1])];
-  if(!e) return anchorOf(mv.edge_path[seg]);
-  let pts=(e.path&&e.path.M1)? e.path.M1 : [anchorOf(mv.edge_path[seg]), anchorOf(mv.edge_path[seg+1])];
-  if(!pts[0]||!pts[1]) return anchorOf(mv.edge_path[seg]);
+  if(!e) return anchorOf(mv.edge_path[seg],mapId);
+  let pts=(e.path&&e.path[mapId])? e.path[mapId] : [anchorOf(mv.edge_path[seg],mapId), anchorOf(mv.edge_path[seg+1],mapId)];
+  if(!pts[0]||!pts[1]) return null;
   if(e.a!==mv.edge_path[seg]) pts=pts.slice().reverse();
   let total=0; const lens=[];
   for(let i=0;i<pts.length-1;i++){ const L=Math.hypot(pts[i+1][0]-pts[i][0],pts[i+1][1]-pts[i][1]); lens.push(L); total+=L; }
@@ -270,14 +309,16 @@ function frame(){
       const chip=markers[rw.character]; if(!chip) continue;
       const st=advanceLocal({location_id: rw.location_id || LEGACY2ID[rw.location], movement: rw.movement||null});
       const rp=posAt(st);
-      if(!rp) continue;
+      if(!rp){ chip.style.display='none'; continue; }
+      chip.style.display='';
       chip.style.left=(rp[0]/19.2)+'%';
       chip.style.top=(rp[1]/10.8)+'%';
       chip.style.zIndex=3+Math.round(rp[1]/10);
     }
-    const p=posAt(lastWorld);
+    const p=posAt(lastWorld,curMap);
+    const stage=document.getElementById('stage');
+    if(!p){ stage.style.display='none'; }
     if(p){
-      const stage=document.getElementById('stage');
       stage.style.display='block';
       stage.style.left=(p[0]/19.2)+'%';
       stage.style.top=(p[1]/10.8)+'%';
@@ -307,6 +348,19 @@ async function pollWorld(){
     }
     lastWorld=w;
     lastResidents=w.residents||[];
+    if(LOC){
+      const counts={};
+      for(const x of [w, ...(w.residents||[])]){
+        const ax=advanceLocal(x);
+        if(!ax.location_id || !locById[ax.location_id]) continue;
+        const pm=locById[ax.location_id].anchors.M2? 'M2' : 'M1';
+        counts[pm]=(counts[pm]||0)+1;
+      }
+      document.querySelectorAll('.mtab').forEach(b=>{
+        const c=b.querySelector('.cnt');
+        if(c) c.textContent=counts[b.dataset.map]? '·'+counts[b.dataset.map] : '';
+      });
+    }
     const ew=advanceLocal(w);
     if(LOC){
       const seen=new Set();
