@@ -27,6 +27,8 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 .zname{position:absolute;z-index:2;font-size:11px;background:rgba(0,0,0,.38);color:#fff;padding:1px 7px;border-radius:999px;pointer-events:none;transform:translate(-50%,-100%);transition:background .4s}
 .zname.here{background:rgba(245,158,11,.8)}
 #daynight{position:absolute;inset:0;border-radius:14px;pointer-events:none;z-index:1;transition:background 2.5s ease}
+#wxcanvas{position:absolute;inset:0;width:100%;height:100%;border-radius:14px;pointer-events:none;z-index:1}
+#wxlabel{position:absolute;left:10px;bottom:8px;z-index:2;font-size:11px;color:rgba(255,255,255,.85);background:rgba(0,0,0,.35);padding:1px 8px;border-radius:999px;pointer-events:none}
 #stage{position:absolute;width:7%;z-index:2;text-align:center;transform:translate(-50%,-100%);transition:opacity .35s ease}
 .rchip{position:absolute;z-index:3;transform:translate(-50%,-100%);text-align:center;transition:left 1.1s ease,top 1.1s ease}
 .rchip img{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.85);object-fit:cover;display:block;margin:0 auto;background:#fff}
@@ -67,6 +69,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 <div id="housewrap">
 <img id="housepic" src="/assets/rooms/media-generation-yard-map-fei-0-cf892774-63a1-4d25-b84b-e97d0895798a.webp" alt="赛博小院" width="1920" height="1080">
 <div id="daynight"></div>
+<canvas id="wxcanvas"></canvas><div id="wxlabel"></div>
 <div id="labels"></div>
 <div id="stage" style="display:none;left:42.5%;top:57.5%"><div><span id="bubble"></span></div>
 <div class="vwrap">
@@ -343,6 +346,7 @@ function fitMap(){
   const ah=narrow? L.clientHeight*0.52 : L.clientHeight;
   const w=Math.max(260, Math.min(aw-8, ah*16/9));
   hw.style.width=w+'px';
+  if(window.wxResize) wxResize();
 }
 window.addEventListener('resize', fitMap);
 function dayNight(){
@@ -355,6 +359,72 @@ function dayNight(){
   else bg='linear-gradient(rgba(6,10,38,.30),rgba(4,8,30,.36))';
   document.getElementById('daynight').style.background=bg;
 }
+/* ===== 天气模块（独立插件）：院子微气候，种子决定、3 小时一换 ===== */
+let wxMode='clear', wxParts=[], wxCtx=null, wxW=0, wxH=0, wxRunning=false;
+function wxPick(){
+  const d=new Date(), block=Math.floor(d.getHours()/3);
+  const s=d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()+'-'+block;
+  let h=0; for(const c of s) h=(h*31+c.charCodeAt(0))>>>0;
+  const r=(h%1000)/1000, winter=[11,0,1].includes(d.getMonth());
+  if(r<0.45) return 'clear';
+  if(r<0.75) return 'cloudy';
+  if(winter && r>=0.90) return 'snow';
+  return 'rain';
+}
+function wxResize(){
+  const cv=document.getElementById('wxcanvas'); if(!cv||!wxCtx) return;
+  wxW=cv.clientWidth; wxH=cv.clientHeight;
+  cv.width=wxW; cv.height=wxH;
+}
+function wxBuild(){
+  wxParts=[];
+  const n= wxMode==='rain'? 90 : wxMode==='snow'? 70 : 0;
+  for(let i=0;i<n;i++) wxParts.push({x:Math.random(), y:Math.random(),
+    s:0.5+Math.random()*0.9, o:Math.random()*6.28});
+}
+function wxFrame(){
+  if(wxMode!=='rain' && wxMode!=='snow'){ wxRunning=false; return; }
+  wxRunning=true;
+  const ctx=wxCtx; if(!ctx){ wxRunning=false; return; }
+  ctx.clearRect(0,0,wxW,wxH);
+  if(wxMode==='rain'){
+    ctx.strokeStyle='rgba(174,194,224,.5)'; ctx.lineWidth=1; ctx.beginPath();
+    for(const p of wxParts){
+      p.y+=0.012*p.s+0.008; p.x+=0.0016*p.s;
+      if(p.y>1){ p.y=-0.03; p.x=Math.random(); }
+      const x=p.x*wxW, y=p.y*wxH;
+      ctx.moveTo(x,y); ctx.lineTo(x-3,y+11*p.s);
+    }
+    ctx.stroke();
+  }else{
+    ctx.fillStyle='rgba(255,255,255,.85)';
+    for(const p of wxParts){
+      p.y+=0.0016*p.s+0.0008; p.o+=0.012;
+      p.x+=Math.sin(p.o)*0.0006;
+      if(p.y>1){ p.y=-0.02; p.x=Math.random(); }
+      ctx.beginPath();
+      ctx.arc(p.x*wxW, p.y*wxH, 1.1+p.s*1.5, 0, 6.29);
+      ctx.fill();
+    }
+  }
+  requestAnimationFrame(wxFrame);
+}
+function wxApply(){
+  const cv=document.getElementById('wxcanvas'); if(!cv) return;
+  if(!wxCtx) wxCtx=cv.getContext('2d');
+  wxResize();
+  wxMode=wxPick();
+  const names={cloudy:'多云', rain:'小雨', snow:'飘雪'};
+  document.getElementById('wxlabel').textContent=
+    wxMode==='clear'? '' : '院子天气 · '+names[wxMode];
+  cv.style.background= wxMode==='cloudy'
+    ? 'linear-gradient(rgba(70,80,95,.20),rgba(70,80,95,.10))' : '';
+  wxBuild();
+  if((wxMode==='rain'||wxMode==='snow') && !wxRunning) requestAnimationFrame(wxFrame);
+  if(wxMode!=='rain' && wxMode!=='snow' && wxCtx) wxCtx.clearRect(0,0,wxW,wxH);
+}
+wxApply(); setInterval(wxApply, 600000);
+/* ===== 天气模块完 ===== */
 fitMap(); setTimeout(fitMap,300);
 dayNight(); setInterval(dayNight,60000);
 loadLoc().then(()=>{ lastSig=''; pollWorld(); });
