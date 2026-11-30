@@ -1,0 +1,16 @@
+{
+ "walk": {
+  "frames": [
+   "/assets/frames/walk/f0.webp",
+   "/assets/frames/walk/f1.webp",
+   "/assets/frames/walk/f2.webp",
+   "/assets/frames/walk/f3.webp",
+   "/assets/frames/walk/f4.webp",
+   "/assets/frames/walk/f5.webp",
+   "/assets/frames/walk/f6.webp",
+   "/assets/frames/walk/f7.webp"
+  ],
+  "fps": 8,
+  "foot_anchor": "bottom-center"
+ }
+}

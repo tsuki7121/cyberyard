@@ -15,6 +15,12 @@ from zoneinfo import ZoneInfo
 from . import prompts
 from .llm import LLMError
 from .memes import MemeLib
+from .world import World
+
+# v6 房间名 -> v7 地点 ID（WORLD-CONTRACT §4）。阳台在新主图里没有，
+# 落院子；鱼缸边与客厅功能最近，落客厅。只迁能唯一对上的。
+LEGACY_ROOM_TO_ID = {"客厅": "living_room", "书房": "study",
+                     "阳台": "yard", "鱼缸边": "living_room"}
 
 TZ = ZoneInfo("Asia/Shanghai")
 
@@ -69,10 +75,19 @@ def segment_of(hour):
 
 class FishLife:
     def __init__(self, db, llm, hotlist_fetch=None, now_fn=time.time,
-                 meme_root=None, quotas=None):
+                 meme_root=None, quotas=None, world=None):
         self.db = db
         self.name = db.character_name
         self.llm = llm
+        # 世界模块（v7 地图）：None = 还没启用地图移动，走 v6 老逻辑。
+        self.world = world
+        if self.world is not None \
+                and self.db.get_state("location_id") is None:
+            legacy = self.db.get_state("location", "客厅")
+            lid = LEGACY_ROOM_TO_ID.get(legacy, "living_room")
+            self.db.set_state("location_id", lid)
+            self.db.set_state(
+                "location", self.world.locations[lid]["name"])
         self.hotlist_fetch = hotlist_fetch
         self.now = now_fn
         self.memes = MemeLib(meme_root)
@@ -434,6 +449,10 @@ class FishLife:
                 segment=st.get("segment", "白日"),
                 limits=limits,
                 place=self.location(),
+                places=(self.world.places_brief(self.location_id())
+                        if self.world is not None else
+                        "这个家有几个地方：客厅、书房、阳台、鱼缸边，"
+                        "她可以换地方待着。"),
                 state=json.dumps(st, ensure_ascii=False),
                 identity=identity,
                 open_items=json.dumps(open_items, ensure_ascii=False),
@@ -454,13 +473,33 @@ class FishLife:
             return self._act_inner()
 
     def _act_inner(self):
+        # 还在路上就先赶路：不新做计划、不执行计划，到达后再说。
+        if self.world is not None and self.db.get_state("movement"):
+            self.tick_movement()
+            if self.db.get_state("movement"):
+                return "moving"
         plan = self.db.get_state("current_plan")
         if not plan:
             plan = self.make_plan()
             if not plan:
                 return None
+        # 挂起计划的恢复口径（Sol 代码评审 P1）：因移动挂起的计划
+        # 只有真到达目标地点才接着执行；行程被中断/改道、没到成，
+        # 计划就此作罢，事实记下来交回她下轮重新打算。
+        if self.world is not None and plan.get("move_target"):
+            if self.location_id() == plan["move_target"]:
+                plan = {k: v for k, v in plan.items()
+                        if k != "move_target"}
+            else:
+                self._note("之前计划要去的地方没去成，计划先算了。")
+                if plan.get("id"):
+                    self.db.complete_plan(plan["id"])
+                else:
+                    self.db.set_state("current_plan", None)
+                return None
         activity = plan.get("activity")
         st = self._status()
+        plan_waits = False  # 因移动而挂起的计划不许被 finally 完成掉
         try:
             # 硬兜底（Sol 意见 2026-11-29）：困意拉满或精力见底时，
             # 不管计划写了什么，先休息——软倾向管平时，极端值不商量。
@@ -469,6 +508,42 @@ class FishLife:
                 self.perceive("实在撑不住了，脑子已经转不动，先休息一下。",
                               score=False)
                 activity = "rest"
+            # 换地方（v7 先于配额准入，Sol 代码评审 P1：挂起的计划
+            # 到达后重进 act 时若先扣配额，会重复扣甚至白扣）。
+            place = plan.get("place")
+            # 被硬兜底/配额裁成休息的，就别再大老远挪窝了（Sol 建议）。
+            forced_rest = (activity == "rest"
+                           and plan.get("activity") != "rest")
+            if self.world is not None:
+                dest = None
+                if not forced_rest and place:
+                    dest, err = self.world.resolve(place)
+                    if dest is None:
+                        # 地名解析不出：不猜、不在原地假装执行，
+                        # 记事实、计划作罢，交回她下轮纠正。
+                        self._note(f"想去{place}，但没走成：{err}")
+                        return None
+                    if dest != self.location_id():
+                        ok, info = self.start_move_to(place)
+                        if not ok:
+                            self._note(f"想去{place}，但没走成：{info}")
+                            return None
+                        plan["move_target"] = dest
+                        self.db.set_state("current_plan", plan)
+                        plan_waits = True
+                        return "moving"
+                # 做计划期间（LLM 调用耗时）聊天那边可能刚让她
+                # 起了另一趟行程：先赶那趟路，本计划挂起等落地。
+                if self.db.get_state("movement"):
+                    if dest:
+                        plan["move_target"] = dest
+                        self.db.set_state("current_plan", plan)
+                    plan_waits = True
+                    return "moving"
+            elif (not forced_rest and place in ROOMS
+                    and place != self.location()):
+                self.db.set_state("location", place)
+                self.perceive(f"来到{place}。", score=False)
             # 配额准入：日期在这一刻定死，查余额+占名额一步完成；
             # 没占到就改休息。占到了但没看到有效热榜，执行后退名额。
             browse_date = None
@@ -478,16 +553,6 @@ class FishLife:
                         "browse", browse_date, self.quotas["browse"]):
                     activity = "rest"
                     browse_date = None
-            # 换地方：计划里写了去处且和现在不同，就真的挪过去，
-            # 挪动本身是引擎确认的事实，记一条不打分的记忆。
-            place = plan.get("place")
-            # 被硬兜底/配额裁成休息的，就别再大老远挪窝了（Sol 建议）。
-            forced_rest = (activity == "rest"
-                           and plan.get("activity") != "rest")
-            if (not forced_rest and place in ROOMS
-                    and place != self.location()):
-                self.db.set_state("location", place)
-                self.perceive(f"来到{place}。", score=False)
             if activity == "rest":
                 st["energy"] = min(1.0, st["energy"] + 0.25)
                 st["sleepiness"] = max(0.0, st["sleepiness"] - 0.3)
@@ -530,7 +595,10 @@ class FishLife:
         finally:
             # 无论成败、抛错与否，计划本轮都已处理完，不许留着
             # 下轮重复执行（Sol 评审问题 4：越界编号曾让旧计划残留）。
-            if plan.get("id"):
+            # 例外：因移动挂起的计划要留到到达后执行。
+            if plan_waits:
+                pass
+            elif plan.get("id"):
                 self.db.complete_plan(plan["id"])
             else:
                 self.db.set_state("current_plan", None)
@@ -538,14 +606,137 @@ class FishLife:
     # ---------- 世界状态（v3） ----------
 
     def location(self):
+        if self.world is not None:
+            return self.world.locations[self.location_id()]["name"]
         return self.db.get_state("location", "客厅")
+
+    # ---------- 地图移动（v7，world 启用时） ----------
+
+    def location_id(self):
+        lid = self.db.get_state("location_id")
+        if lid in (self.world.locations if self.world else {}):
+            return lid
+        return "living_room"
+
+    @property
+    def _move_lock(self):
+        # 移动的读—推进—写必须整段串行：act、chat、life_loop、页面
+        # 轮询都会推进同一趟行程，分开加锁会重复到达、互相覆盖
+        # （Sol 代码评审 P0）。懒初始化，兼容没走 __init__ 的旧实例。
+        lk = self.__dict__.get("_move_lock_inst")
+        if lk is None:
+            lk = self.__dict__["_move_lock_inst"] = threading.RLock()
+        return lk
+
+    def _note(self, content):
+        """随手记一条事实；记失败不许连累正事（如行程已落库）。"""
+        try:
+            self.perceive(content, score=False)
+        except Exception as e:
+            self._log_error("note", e)
+
+    def tick_movement(self):
+        """推进当前行程。返回到达的地点 id / "moving" / "interrupted"，
+        没有行程返回 None。各入口都调它，前端、对话、记忆三方看到
+        的位置一致（单一权威来源）；全程持移动锁。"""
+        if self.world is None:
+            return None
+        with self._move_lock:
+            return self._tick_movement_locked()
+
+    def _tick_movement_locked(self):
+        mv = self.db.get_state("movement")
+        if not mv:
+            return None
+        now = self.now()
+        mv2, _passed = self.world.advance(mv, now)
+        if mv2 is None:
+            # 走完了：先把到达落账（站定地点以这一刻为准），有改道
+            # 单再从到达点续行——不然 location_id 还停在出发地，
+            # 位置字段自相矛盾（自测 3 号抓到的）。
+            dst = mv["to"]
+            name = self.world.locations[dst]["name"]
+            got = self.db.arrive_location(
+                dst, name, f"来到{name}。", now=now,
+                expected_trip=mv["trip_id"])
+            if got is None:
+                return "moving"  # 别的入口已处理这趟行程
+            redirect = mv.get("redirect")
+            if redirect and redirect != dst:
+                new = self.world.start_trip(dst, redirect, now=now)
+                if new is not None:
+                    # 续行第一段从理论到达时刻起算，时间不凭空多算。
+                    new["seg_started_at"] = (
+                        mv["started_at"] + mv["total_seconds"])
+                    new["started_at"] = new["seg_started_at"]
+                    self.db.set_state("movement", new)
+                    return "moving"
+                self._note(f"想接着去{self.world.locations[redirect]['name']}"
+                           "，但从这儿走不通。")
+            return dst
+        # 段界改道：走到当前节点时若挂着改道单，在这里换线，
+        # 位置不跳（人正好在节点上）。
+        redirect = mv2.get("redirect")
+        if redirect:
+            node = mv2["edge_path"][mv2["seg_index"]]
+            if redirect == node:
+                name = self.world.locations[node]["name"]
+                got = self.db.arrive_location(
+                    node, name, f"来到{name}。", now=now,
+                    expected_trip=mv["trip_id"])
+                return node if got is not None else "moving"
+            if redirect != mv2["to"]:
+                new = self.world.start_trip(
+                    node, redirect, now=mv2["seg_started_at"])
+                if new is not None:
+                    self.db.set_state("movement", new)
+                    return "moving"
+                mv2.pop("redirect", None)
+                self._note(
+                    f"想改道去{self.world.locations[redirect]['name']}"
+                    "，但从这儿走不通，先照原路走。")
+        if mv2 != mv:
+            self.db.set_state("movement", mv2)
+        return "moving"
+
+    def start_move_to(self, dest_text):
+        """她决定换个地方：解析目的地、起行程。软件不替她改主意，
+        解析不了就把原因原样返回，由她决定下一步。
+        返回 (True, 地点名) 或 (False, 原因)。全程持移动锁，
+        内部 tick 复用同一次推进结果，不重复 advance（Sol P1）。"""
+        if self.world is None:
+            return False, "还没有地图"
+        with self._move_lock:
+            self._tick_movement_locked()
+            dest, err = self.world.resolve(dest_text)
+            if dest is None:
+                return False, err
+            mv = self.db.get_state("movement")
+            name = self.world.locations[dest]["name"]
+            if mv:
+                if dest == mv["to"]:
+                    return True, name
+                # 途中改道不立刻换线（会把位置跳回段起点）：挂一张
+                # 改道单，走到下个节点时由 tick 换线。
+                mv["redirect"] = dest
+                self.db.set_state("movement", mv)
+                return True, name
+            src = self.location_id()
+            if dest == src:
+                return True, name
+            new = self.world.start_trip(src, dest, now=self.now())
+            if new is None:
+                return False, "走不通"
+            self.db.set_state("movement", new)
+            self._note(f"起身往{name}去了。")
+            return True, name
 
     def world_state(self):
         """给表现层（聊天页/以后的 3D 小屋）的结构化世界状态：
         谁在哪、在干什么、状态如何。不含私有记忆与反思原文。"""
         st = self._status()
         plan = self.db.get_state("current_plan") or {}
-        return {
+        out = {
             "character": self.db.character_name,
             "location": self.location(),
             "rooms": list(ROOMS),
@@ -555,6 +746,20 @@ class FishLife:
             "activity": plan.get("activity"),
             "doing": plan.get("detail"),
         }
+        if self.world is not None:
+            # 页面轮询顺带推进的行程，让到达不用等生活循环那一轮。
+            # 先推进、再一次性取快照（Sol 代码评审 P2：先取 location
+            # 再 tick 会让同一响应混进到达前后的状态）。
+            self.tick_movement()
+            now = self.now()
+            lid = self.location_id()
+            mv = self.db.get_state("movement")
+            out["location"] = self.world.locations[lid]["name"]
+            out["location_id"] = lid
+            out["movement"] = mv
+            out["position_px"] = list(self.world.position_px(
+                mv, lid, now=now))
+        return out
 
     # ---------- 配额与用量（v3） ----------
 
@@ -640,11 +845,24 @@ class FishLife:
             stickers = ("\n你还有这些表情包，聊到兴头上可以发一个："
                         "想发就在回复的最后单独加上 &&分类名&&，"
                         "不想发就别加。\n" + catalog)
+        if self.world is not None:
+            self.tick_movement()
+            position = self.world.describe_position(
+                self.location_id(), self.db.get_state("movement"),
+                now=self.now())
+            position = (
+                f"你现在的位置：{position}\n"
+                "聊着聊着你要是想换个地方待着，可以在回复的最后"
+                "单独加上 [[去：地名]]，你的身体会自己走过去；"
+                "不想动就别加。")
+        else:
+            position = f"你现在在{self.location()}。"
         try:
             reply = self.llm.chat(prompts.CHAT_REPLY.format(
                 name=self.name,
                 identity=identity,
                 state=json.dumps(self._status(), ensure_ascii=False),
+                position=position,
                 plan=plan.get("detail", "（暂无）"),
                 memories=memories, history=history,
                 author=author, text=text,
@@ -652,6 +870,25 @@ class FishLife:
         except LLMError as e:
             self._log_error("chat", e)
             return None  # 失败就沉默，不冒充她说话
+        # 移动标记 [[去：地名]]：她自己决定要换地方。可能在回复
+        # 末尾，也可能在表情包标记之前（正文 [[去：厨房]] &&开心&&），
+        # 两种排列都要摘干净，标记绝不能露给人看；走不通把原因记
+        # 下来，她下次开口时就知道（软件不替她改主意，只递事实）。
+        if self.world is not None:
+            gm = re.search(r"\[\[去[:：]([^\]]+)\]\]\s*$", reply)
+            suffix = ""
+            if not gm:
+                # 移动标记在表情包标记之前：摘移动标记、留表情包尾巴
+                gm = re.search(
+                    r"\[\[去[:：]([^\]]+)\]\](\s*&&[^&]+&&\s*)$", reply)
+                if gm:
+                    suffix = gm.group(2)
+            if gm:
+                dest_text = gm.group(1).strip()
+                reply = (reply[:gm.start()] + suffix).strip()
+                ok, info = self.start_move_to(dest_text)
+                if not ok:
+                    self._note(f"想去{dest_text}，但没走成：{info}")
         # 表情包标记 &&分类&&：只认回复末尾的。分类在清单里，就是她
         # 想发表情包——取不到图（包还没传完）也必须把标记摘掉，绝不
         # 能露给人看；分类不在清单里才当正文原样保留（Sol 评审 V2

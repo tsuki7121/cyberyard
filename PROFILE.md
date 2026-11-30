@@ -211,3 +211,9 @@ Sol 评审挑了 6 个问题，最该先修的 3 个已修（回归测试 8 项�
 - 本地实测三住户均可回复+发表情包。
 - 2026-11-30 03:00 住户头像：千问/Kimi 用 Tsuki 给的三视图设定图裁脸做头像（qwen-avatar.png/kimi-avatar.png，非生成图），聊天里有头像、院子图上按各自所在房间显示圆形头像牌（/api/world 带 residents，Sol 小评审通过，hasOwn 加固已采纳）。
 - 2026-11-30 03:05 点名直达上线：/api/send 里 @某住户或以其名字开头（后接空白/标点）就由那位住户当场回复，不再全走大肥鱼；别名 千文→千问（Tsuki 语音输入）；先落库推水位再生成防 catchup 重复回（Sol 评审后改法）；大肥鱼名字开头优先于后文的 @。部署时曾漏传 run.py 导致 all_lives 为空、点名失效，已补传修复（教训：改了哪几个文件就传哪几个，一个不能少）。
+- 2026-11-30 03:05 GitHub 建仓完成：私有仓库 tsuki7121/cyberyard，《赛博小院》代码已推送（75 文件；.gitignore 挡住 *.key、salvage/、deploy-server/env、data/ 等）。本地 git 推送需带 UserKnownHostsFile=~/workspace/codex-relay/github_known_hosts。
+- 2026-12-01 凌晨 v7 地图移动（本地完成待部署）：规划 PAGE-REDESIGN-PLAN.md v2 定稿（Sol 全背景评审 SOL-PLAN-V2-REVIEW.md）；契约 WORLD-CONTRACT.md（/api/locations 配置、/api/world 形状、旧地点映射、回退步骤）。
+- 新增 fish/world.py（地点图/Dijkstra 寻路/移动状态机/文字位置描述）+ fish/locations.json（主图 10 地点 10 边，格子地址逐个验算）；life.py 接入：计划 place 起行程不瞬移、聊天 [[去：地名]] 标记自决移动、move_target 挂起计划恢复口径；db.arrive_location 到达三写一事务带 trip 校验；run.py 按 config world=true 试点（本地与 deploy 配置都只给大肥鱼）。
+- Sol 代码评审 SOL-WORLD-CODE-REVIEW.md：P0 并发到达/行程覆盖已修（移动锁+trip 校验+随机 trip_id），配额改到移动之后扣，中断规则改为绝对时间推进（原超时中断会误杀 1800s 轮询节奏，已弃）。
+- 前端 v7：主图整幅舞台、地点标签、客户端逐帧复算位置（server_now 校时）、advanceLocal 推演到达；Sol 页面评审 SOL-PAGE-V7-REVIEW.md 八条已修七条（手机真机项留验收）。
+- 帧图管线：绿幕源直抠 RGBA 帧（webm 的 alpha ffmpeg 读不出，帧走绿幕源）；走路 8 帧在 assets/frames/walk/ + manifest.json，合成验过。

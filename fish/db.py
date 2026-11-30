@@ -422,6 +422,46 @@ class FishDB:
                 (self.cid, key, json.dumps(value, ensure_ascii=False)))
             self.conn.commit()
 
+    def arrive_location(self, location_id, location_name, content,
+                        now=None, expected_trip=None):
+        """到达提交（WORLD-CONTRACT §2）：站定地点、清行程、到达记忆
+        在一个事务里提交，避免移动/对话/记忆三方认的位置不一致。
+        expected_trip 给定时先核对库里当前行程还是这一趟，不是就
+        整体放弃返回 None——防并发入口重复到达、旧 tick 清掉新行程
+        （Sol 代码评审 P0）。连接是默认隔离级别：同一 lock 内多条
+        DML 只在最后 commit 一次，中途失败整体 rollback。"""
+        with self.lock:
+            now = now or time.time()
+            if expected_trip is not None:
+                row = self.conn.execute(
+                    "SELECT value FROM state WHERE character_id = ?"
+                    " AND key = 'movement'", (self.cid,)).fetchone()
+                cur_mv = json.loads(row[0]) if row else None
+                if not cur_mv or cur_mv.get("trip_id") != expected_trip:
+                    return None
+            try:
+                for key, value in (("location_id", location_id),
+                                   ("location", location_name),
+                                   ("movement", None)):
+                    self.conn.execute(
+                        "INSERT INTO state (character_id, key, value)"
+                        " VALUES (?, ?, ?)"
+                        " ON CONFLICT(character_id, key) DO UPDATE SET"
+                        " value = excluded.value",
+                        (self.cid, key,
+                         json.dumps(value, ensure_ascii=False)))
+                cur = self.conn.execute(
+                    "INSERT INTO memories (character_id, content, type,"
+                    " importance, keywords, embedding, created_at,"
+                    " last_access, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (self.cid, content, "observation", 3, "", None,
+                     now, now, json.dumps({}, ensure_ascii=False)))
+                self.conn.commit()
+                return cur.lastrowid
+            except Exception:
+                self.conn.rollback()
+                raise
+
     # ---------- 调用记账与行动配额（v3：只记账、只计数，判断归模型） ----------
 
     def log_usage(self, kind, prompt_chars, reply_chars, now=None):

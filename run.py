@@ -13,6 +13,7 @@ from fish.hotlist import tieba_hot
 from fish.life import FishLife
 from fish.llm import CountingProvider, load_provider
 from fish.server import life_loop, make_server
+from fish.world import World, load_config as load_world_config
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 MAIN_CHARACTER = "大肥鱼"
@@ -51,8 +52,14 @@ def build_life(cfg, name, db_path, meme_root):
             "base": raw.get("embed_base_url", raw.get("base_url")),
             "model": raw["embed_model"],
             "dimensions": raw.get("embed_dimensions")})
+    # 地图移动试点：配置里 world=true 的住户才启用（先只给大肥鱼），
+    # 其余住户继续 v6 逻辑，world=None 时 FishLife 行为不变。
+    world = None
+    if raw.get("world"):
+        world = World(load_world_config())
     return FishLife(db, llm, hotlist_fetch=tieba_hot,
-                    meme_root=meme_root, quotas=raw.get("quotas"))
+                    meme_root=meme_root, quotas=raw.get("quotas"),
+                    world=world)
 
 
 if __name__ == "__main__":

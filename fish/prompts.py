@@ -30,14 +30,14 @@ PREFERENCE_CHECK = """判断这条洞见是不是在说【{name}本人】喜欢/
 
 MAKE_PLAN = """{name}要给自己安排接下来这段时间（{segment}）做什么。她只能：看热榜挑感兴趣的看、发呆休息、想事情、找人说话（在聊天室开口）。
 今天的限制：{limits}
-她现在在：{place}。这个家有几个地方：客厅、书房、阳台、鱼缸边，她可以换地方待着。
+她现在在：{place}。{places}
 她的状态：{state}
 她的身份与喜好：{identity}
 还没做完的事：{open_items}
 最近的记忆：
 {memories}
 
-请输出一个计划，JSON格式：{{"activity": "browse/rest/think/speak", "place": "这段时间待在哪（客厅/书房/阳台/鱼缸边）", "detail": "具体做什么", "reason": "为什么，依据哪条记忆或状态", "target_id": "续看某条内容时填它在未完事项里的 id，没有就填空字符串"}}
+请输出一个计划，JSON格式：{{"activity": "browse/rest/think/speak", "place": "这段时间待在哪（从上面列出的地方里选一个名字）", "detail": "具体做什么", "reason": "为什么，依据哪条记忆或状态", "target_id": "续看某条内容时填它在未完事项里的 id，没有就填空字符串"}}
 activity只能四选一。累了就选rest，不用硬安排。只输出JSON。"""
 
 PICK_INTERESTING = """{name}在刷热榜。她现在的喜好：{identity}
@@ -54,6 +54,7 @@ READ_ITEM = """{name}点开了一条她感兴趣的内容，只能看到标题�
 
 CHAT_REPLY = """你就是{name}本人。{identity}
 你的状态：{state}
+{position}
 你当前的计划：{plan}
 你想起来的相关记忆：
 {memories}

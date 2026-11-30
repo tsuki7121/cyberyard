@@ -14,3 +14,10 @@ snapshot.html
 sol-prompt-*.txt
 page-v3-block.txt
 *.bak*
+
+# 地图试作淘汰图与生成元数据（本地留存，不进仓库）
+assets/rooms/yard-map-pro-1.png
+assets/rooms/yard-map-qwen-test.png
+assets/rooms/yard-map-wan-test.png
+assets/rooms/media-generation-*.json
+assets/anims-green/*.json

@@ -19,13 +19,14 @@ PAGE = """<!DOCTYPE html>
 body{font-family:sans-serif;margin:0;padding:0;background:#0e1621;color:#e8e8e8;height:100dvh;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}
 h3{margin:0;padding:10px 14px 4px;flex:none}
 #layout{position:relative;flex:1;min-height:0;margin-bottom:58px;overflow:hidden}
-.scenebg{position:absolute;inset:-24px;background:url(/assets/rooms/yard.jpg) center/cover;filter:blur(18px) brightness(.5) saturate(1.15);z-index:0}
-#housewrap{position:absolute;z-index:1;top:50%;left:calc((100% - 400px)/2);transform:translate(-50%,-50%);width:min(calc(100% - 416px),calc((100dvh - 120px)*1.5));aspect-ratio:3/2}
+.scenebg{position:absolute;inset:-24px;background:url(/assets/rooms/media-generation-yard-map-fei-0-cf892774-63a1-4d25-b84b-e97d0895798a.webp) center/cover;filter:blur(18px) brightness(.5) saturate(1.15);z-index:0}
+#housewrap{position:absolute;z-index:1;top:50%;left:calc((100% - 400px)/2);transform:translate(-50%,-50%);width:min(calc(100% - 416px),calc((100dvh - 120px)*1.7778));aspect-ratio:16/9}
 #housepic{width:100%;display:block;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.45)}
 .zone{position:absolute;border-radius:6px;background:rgba(8,12,20,.34);transition:background .5s ease,box-shadow .5s ease;pointer-events:none;z-index:1}
 .zone.here{background:rgba(0,0,0,0);box-shadow:inset 0 0 0 2px rgba(245,158,11,.75),inset 0 0 26px rgba(245,158,11,.22)}
-.zname{position:absolute;z-index:3;font-size:12px;background:rgba(0,0,0,.45);color:#fff;padding:1px 8px;border-radius:999px;pointer-events:none}
-#stage{position:absolute;width:8%;z-index:2;text-align:center;transform:translate(-50%,-100%);transition:left 1.1s ease,top 1.1s ease,opacity .35s ease}
+.zname{position:absolute;z-index:1;font-size:11px;background:rgba(0,0,0,.38);color:#fff;padding:1px 7px;border-radius:999px;pointer-events:none;transform:translate(-50%,-100%);transition:background .4s}
+.zname.here{background:rgba(245,158,11,.8)}
+#stage{position:absolute;width:7%;z-index:2;text-align:center;transform:translate(-50%,-100%);transition:opacity .35s ease}
 .rchip{position:absolute;z-index:3;transform:translate(-50%,-100%);text-align:center;transition:left 1.1s ease,top 1.1s ease}
 .rchip img{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.85);object-fit:cover;display:block;margin:0 auto;background:#fff}
 .rchip span{font-size:10px;color:#fff;background:rgba(0,0,0,.45);padding:0 5px;border-radius:6px}
@@ -54,7 +55,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 #bar input{flex:1;max-width:460px;padding:10px;border-radius:8px;border:none}
 #bar button,#bar select{padding:10px;border-radius:8px;border:none}
 @media (max-width:760px){#chatwrap{top:auto;left:0;right:0;bottom:0;width:auto;height:46%;border-left:none;border-top:1px solid rgba(255,255,255,.09)}
-#housewrap{left:50%;top:27%;width:min(96%,calc(52dvh*1.5))}
+#housewrap{left:50%;top:27%;width:min(96%,calc(52dvh*1.7778))}
 #stage{width:11%}
 #bubble{font-size:11px;padding:2px 9px}}
 </style></head><body>
@@ -63,15 +64,8 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 <div id="layout">
 <div class="scenebg"></div>
 <div id="housewrap">
-<img id="housepic" src="/assets/rooms/yard.jpg" alt="赛博小院" width="1500" height="1000">
-<div class="zone" data-room="客厅" style="left:33.5%;top:36.5%;width:16.5%;height:21%"></div>
-<div class="zone" data-room="书房" style="left:51%;top:36.5%;width:18%;height:21%"></div>
-<div class="zone" data-room="阳台" style="left:33.5%;top:58.5%;width:16.5%;height:19.5%"></div>
-<div class="zone" data-room="鱼缸边" style="left:51%;top:58.5%;width:18%;height:19.5%"></div>
-<div class="zname" style="left:34.3%;top:37.3%">客厅</div>
-<div class="zname" style="left:51.8%;top:37.3%">书房</div>
-<div class="zname" style="left:34.3%;top:59.3%">阳台</div>
-<div class="zname" style="left:51.8%;top:59.3%">鱼缸边</div>
+<img id="housepic" src="/assets/rooms/media-generation-yard-map-fei-0-cf892774-63a1-4d25-b84b-e97d0895798a.webp" alt="赛博小院" width="1920" height="1080">
+<div id="labels"></div>
 <div id="stage" style="display:none;left:42.5%;top:57.5%"><div><span id="bubble"></span></div>
 <div class="vwrap">
 <video id="svideoA" class="svid on" autoplay muted loop playsinline poster="/assets/fish-chibi-clean.webp"></video>
@@ -141,20 +135,87 @@ setInterval(poll,2000); poll();
 const ANIM={sleep:'/assets/anims/sleep.mp4',phone:'/assets/anims/phone.mp4',
   tv:'/assets/anims/tv.mp4',walk:'/assets/anims/walk.mp4'};
 const LABEL={sleep:'在休息',phone:'在看手机',tv:'在客厅看电视',walk:'在路上'};
-const ROOMPOS={'客厅':[42.5,57.5],'书房':[59.5,57.5],'阳台':[42,77.5],'鱼缸边':[60,77.5]};
-let prevLoc=null, walkUntil=0, curKey='', curVid=0, lastSig='';
+const LEGACY2ID={'客厅':'living_room','书房':'study','阳台':'yard','鱼缸边':'living_room'};
+let LOC=null, locById={}, edgeByPair={};
+let serverSkew=0;
+function edgeKey(a,b){ return a+'|'+b; }
+async function loadLoc(){
+  try{
+    const r=await fetch('/api/locations'); if(!r.ok) return;
+    LOC=await r.json();
+    for(const l of LOC.locations) locById[l.id]=l;
+    for(const e of LOC.edges){ edgeByPair[edgeKey(e.a,e.b)]=e; edgeByPair[edgeKey(e.b,e.a)]=e; }
+    const pic=document.getElementById('housepic');
+    pic.src=LOC.maps[0].image;
+    document.querySelector('.scenebg').style.backgroundImage='url('+LOC.maps[0].image+')';
+    const lab=document.getElementById('labels');
+    for(const l of LOC.locations){
+      const a=l.anchors.M1; if(!a) continue;
+      const d=document.createElement('div');
+      d.className='zname'; d.dataset.id=l.id;
+      d.style.left=(a.foot[0]/19.2)+'%';
+      d.style.top=(a.foot[1]/10.8-3.6)+'%';
+      d.textContent=l.name; lab.appendChild(d);
+    }
+  }catch(e){}
+}
+function advanceLocal(w){
+  /* 客户端版 advance：行程按本地（已校时）时钟走完时，先按到达处理，
+     免得人已站在终点、气泡还写着在路上（Sol 页面评审）。 */
+  if(!LOC || !w.movement) return w;
+  const now=Date.now()/1000-serverSkew;
+  const mv=w.movement;
+  let seg=mv.seg_index, segStart=mv.seg_started_at, segSecs=mv.seg_seconds;
+  while(now-segStart>=segSecs){
+    segStart+=segSecs; seg++;
+    if(seg>=mv.edge_path.length-1) return {location_id: mv.to, movement: null};
+    const e=edgeByPair[edgeKey(mv.edge_path[seg],mv.edge_path[seg+1])];
+    if(!e) return {location_id: mv.to, movement: null};
+    segSecs=e.seconds;
+  }
+  return w;
+}
+function anchorOf(id){ const l=locById[id]; if(!l) return null; const a=l.anchors.M1; return a? a.foot : null; }
+function posAt(w){
+  /* 与后端 world.position_px 同一套算法，客户端逐帧算，免得 4 秒一跳。
+     时间用服务器时钟（serverSkew 校正），防两边表不一致。 */
+  if(!LOC || !w.location_id) return null;
+  if(!w.movement) return anchorOf(w.location_id);
+  const now=Date.now()/1000-serverSkew;
+  const mv=w.movement;
+  let seg=mv.seg_index, segStart=mv.seg_started_at, segSecs=mv.seg_seconds;
+  while(now-segStart>=segSecs){
+    segStart+=segSecs; seg++;
+    if(seg>=mv.edge_path.length-1) return anchorOf(mv.to);
+    const e=edgeByPair[edgeKey(mv.edge_path[seg],mv.edge_path[seg+1])];
+    if(!e) return anchorOf(mv.to);
+    segSecs=e.seconds;
+  }
+  const e=edgeByPair[edgeKey(mv.edge_path[seg],mv.edge_path[seg+1])];
+  if(!e) return anchorOf(mv.edge_path[seg]);
+  let pts=(e.path&&e.path.M1)? e.path.M1 : [anchorOf(mv.edge_path[seg]), anchorOf(mv.edge_path[seg+1])];
+  if(!pts[0]||!pts[1]) return anchorOf(mv.edge_path[seg]);
+  if(e.a!==mv.edge_path[seg]) pts=pts.slice().reverse();
+  let total=0; const lens=[];
+  for(let i=0;i<pts.length-1;i++){ const L=Math.hypot(pts[i+1][0]-pts[i][0],pts[i+1][1]-pts[i][1]); lens.push(L); total+=L; }
+  let target=total*Math.min(1,Math.max(0,(now-segStart)/segSecs)), walked=0;
+  for(let i=0;i<lens.length;i++){
+    if(walked+lens[i]>=target){ const r=lens[i]? (target-walked)/lens[i] : 0;
+      return [pts[i][0]+(pts[i+1][0]-pts[i][0])*r, pts[i][1]+(pts[i+1][1]-pts[i][1])*r]; }
+    walked+=lens[i];
+  }
+  return pts[pts.length-1];
+}
+let curKey='', curVid=0;
 const vids=[document.getElementById('svideoA'),document.getElementById('svideoB')];
 function pickAnim(w){
-  const now=Date.now();
-  if(prevLoc && w.location!==prevLoc) walkUntil=now+5000;
-  prevLoc=w.location;
-  if(now<walkUntil) return 'walk';
+  if(w.movement) return 'walk';
   const a=w.activity;
   if(a==='rest') return 'sleep';
   if(a==='browse'||a==='speak') return 'phone';
-  if(a==='think') return w.location==='客厅'?'tv':'phone';
+  if(a==='think') return w.location_id==='living_room'?'tv':'phone';
   if((w.segment==='夜里'||w.segment==='睡前') && w.status.sleepiness>=0.6) return 'sleep';
-  if(w.location==='客厅') return 'tv';
+  if(w.location_id==='living_room') return 'tv';
   return 'phone';
 }
 function setAnim(key){
@@ -164,6 +225,7 @@ function setAnim(key){
   if(next._h){ next.removeEventListener('loadeddata',next._h); next._h=null; }
   if(next._e){ next.removeEventListener('error',next._e); next._e=null; }
   const swap=()=>{
+    next.removeEventListener('loadeddata',swap);
     next._h=null;
     if(curKey!==key) return;
     next.classList.add('on'); prev.classList.remove('on');
@@ -172,86 +234,105 @@ function setAnim(key){
     prev.pause();
   };
   next._h=swap;
-  next._e=()=>{ next._e=null; if(curKey===key) curKey=''; };
+  next._e=()=>{ next._e=null; if(curKey===key){ curKey=''; lastSig=''; } };
   next.addEventListener('error',next._e);
   next.src=ANIM[key];
   if(next.readyState>=2) swap();
   else { next.addEventListener('loadeddata',swap); next.play().catch(()=>{}); }
 }
-let worldBusy=false, lastBtext='', lastLoc=null, moveSeq=0, lastRsig='';
+let worldBusy=false, lastBtext='', lastSig='', lastWorld=null;
+const markers={};
+function chipFor(rw){
+  const rbox=document.getElementById('rbox');
+  let chip=markers[rw.character];
+  if(!chip){
+    chip=document.createElement('div'); chip.className='rchip'; chip.dataset.name=rw.character;
+    const im=document.createElement('img'); im.src=Object.hasOwn(AVATARS,rw.character)?AVATARS[rw.character]:''; im.alt=rw.character;
+    const sp=document.createElement('span'); sp.textContent=rw.character;
+    chip.appendChild(im); chip.appendChild(sp); rbox.appendChild(chip);
+    markers[rw.character]=chip;
+  }
+  return chip;
+}
+function frame(){
+  /* 主住户（视频舞台）逐帧跟随；其余住户的头像牌在 pollWorld 里
+     按 4 秒节奏挪，CSS 过渡会把中间补平。先约下一帧再干活，
+     单帧异常不许把循环弄死（Sol 页面评审）。 */
+  requestAnimationFrame(frame);
+  try{
+  if(lastWorld && LOC){
+    const p=posAt(lastWorld);
+    if(p){
+      const stage=document.getElementById('stage');
+      stage.style.display='block';
+      stage.style.left=(p[0]/19.2)+'%';
+      stage.style.top=(p[1]/10.8)+'%';
+      stage.style.zIndex=2+Math.round(p[1]/10);
+      const narrow=window.innerWidth<=760? 1.35 : 1;
+      stage.style.width=((5.2+3.4*(p[1]/1080))*narrow)+'%';
+    }
+  }
+  }catch(e){}
+}
 async function pollWorld(){
   if(worldBusy) return;
   worldBusy=true;
   const dot=document.getElementById('netdot');
+  const tReq=Date.now()/1000;
   try{
-    const r=await fetch('/api/world');
+    const ctl=new AbortController();
+    const tm=setTimeout(()=>ctl.abort(), 8000);
+    const r=await fetch('/api/world',{signal:ctl.signal});
+    clearTimeout(tm);
     if(!r.ok) throw new Error('http '+r.status);
     const w=await r.json();
     dot.style.display='none';
-    const rsig=(w.residents||[]).map(x=>x.character+'@'+x.location).join(',');
-    if(rsig!==lastRsig){
-      lastRsig=rsig;
-      const rbox=document.getElementById('rbox');
-      const seen=new Set();
-      (w.residents||[]).forEach((rw,i)=>{
-        const rp=ROOMPOS[rw.location]; if(!rp) return;
-        seen.add(rw.character);
-        let chip=rbox.querySelector('[data-name="'+rw.character+'"]');
-        if(!chip){
-          chip=document.createElement('div'); chip.className='rchip'; chip.dataset.name=rw.character;
-          const im=document.createElement('img'); im.src=Object.hasOwn(AVATARS,rw.character)?AVATARS[rw.character]:''; im.alt=rw.character;
-          const sp=document.createElement('span'); sp.textContent=rw.character;
-          chip.appendChild(im); chip.appendChild(sp); rbox.appendChild(chip);
-        }
-        chip.style.left='calc('+rp[0]+'% + '+(i%2? 48 : -48)+'px)';
-        chip.style.top=rp[1]+'%';
-      });
-      rbox.querySelectorAll('.rchip').forEach(el=>{ if(!seen.has(el.dataset.name)) el.remove(); });
+    if(w.server_now && isFinite(w.server_now)){
+      const est=(tReq+Date.now()/1000)/2-w.server_now;
+      serverSkew += (est-serverSkew)*(Math.abs(est-serverSkew)>1? 1 : 0.3);
     }
-    const key=pickAnim(w);
+    lastWorld=w;
+    const ew=advanceLocal(w);
+    if(LOC){
+      const seen=new Set();
+      for(const rw of (w.residents||[])){
+        seen.add(rw.character);
+        const chip=chipFor(rw);
+        const st={location_id: rw.location_id || LEGACY2ID[rw.location], movement: rw.movement||null};
+        const p=posAt(st);
+        if(!p) continue;
+        chip.style.left=(p[0]/19.2)+'%';
+        chip.style.top=(p[1]/10.8)+'%';
+      }
+      document.querySelectorAll('.rchip').forEach(el=>{ if(!seen.has(el.dataset.name)){ delete markers[el.dataset.name]; el.remove(); } });
+    }
+    const key=pickAnim(ew);
     let doing=(w.doing||'').trim();
     if(doing.length>16) doing=doing.slice(0,16)+'…';
-    const btext= key==='walk'
-      ? w.character+' · 在路上，去'+w.location
+    const destName=ew.movement && locById[ew.movement.to]? locById[ew.movement.to].name : '';
+    const btext= ew.movement
+      ? w.character+' · 在路上，去'+destName
       : w.character+' · '+(doing||LABEL[key]||'在发呆');
-    const sig=w.location+'|'+key+'|'+btext;
-    if(sig===lastSig) return;
-    const pos=ROOMPOS[w.location];
-    if(!pos) return;
-    document.querySelectorAll('.zone').forEach(el=>{
-      el.classList.toggle('here', el.dataset.room===w.location);
-    });
-    const stage=document.getElementById('stage');
-    if(lastLoc===null){
-      stage.style.left=pos[0]+'%';
-      stage.style.top=pos[1]+'%';
-      stage.style.display='block';
-      lastLoc=w.location;
-    } else if(lastLoc!==w.location){
-      lastLoc=w.location;
-      const tk=++moveSeq;
-      stage.style.transition='opacity .35s ease';
-      stage.style.opacity='0';
-      setTimeout(()=>{
-        if(tk!==moveSeq) return;
-        stage.style.left=pos[0]+'%';
-        stage.style.top=pos[1]+'%';
-        stage.style.opacity='1';
-        setTimeout(()=>{ if(tk===moveSeq) stage.style.transition=''; },400);
-      },380);
+    const sig=(ew.location_id||w.location)+'|'+key+'|'+btext;
+    if(sig!==lastSig){
+      lastSig=sig;
+      document.querySelectorAll('.zname').forEach(el=>{
+        el.classList.toggle('here', el.dataset.id===ew.location_id);
+      });
+      setAnim(key);
+      if(btext!==lastBtext){
+        lastBtext=btext;
+        const bub=document.getElementById('bubble');
+        bub.textContent=btext;
+        bub.classList.remove('pop'); void bub.offsetWidth; bub.classList.add('pop');
+      }
     }
-    setAnim(key);
-    if(btext!==lastBtext){
-      lastBtext=btext;
-      const bub=document.getElementById('bubble');
-      bub.textContent=btext;
-      bub.classList.remove('pop'); void bub.offsetWidth; bub.classList.add('pop');
-    }
-    lastSig=sig;
   }catch(e){ dot.style.display='block'; }
   finally{ worldBusy=false; }
 }
+loadLoc().then(()=>{ lastSig=''; pollWorld(); });
 setInterval(pollWorld,4000); pollWorld();
+requestAnimationFrame(frame);
 </script></body></html>"""
 
 
@@ -415,10 +496,19 @@ def make_server(life, host="127.0.0.1", port=8765, admin_cfg=None,
                 self.wfile.write(body)
             elif self.path == "/admin":
                 self._admin_page()
+            elif self.path == "/api/locations":
+                # 地点配置单一数据源（WORLD-CONTRACT §1）：主住户的
+                # world 配置下发给前端，前端不另存一份。
+                if getattr(life, "world", None) is not None:
+                    self._json(life.world.cfg)
+                else:
+                    self._json({"error": "world not enabled"}, 404)
             elif self.path == "/api/world":
                 w = life.world_state()
                 w["residents"] = [lf.world_state() for lf in
                                   (residents or {}).values()]
+                # 前端逐帧插值要用服务器时钟算行程进度，防两边表不准
+                w["server_now"] = time.time()
                 self._json(w)
             elif self.path == "/api/state":
                 st = life.db.get_state("status", {})
@@ -574,6 +664,9 @@ def life_loop(life, lock_free_tick=None, interval=1800, catchup=False):
     while True:
         time.sleep(interval)
         try:
+            # 行程推进不依赖唤醒阈值：在路上的先赶路。
+            if getattr(life, "world", None) is not None:
+                life.tick_movement()
             if catchup:
                 try:
                     life.chat_catchup()
