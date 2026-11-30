@@ -30,7 +30,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 #wxcanvas{position:absolute;inset:0;width:100%;height:100%;border-radius:14px;pointer-events:none;z-index:1}
 #wxlabel{position:absolute;left:10px;bottom:8px;z-index:2;font-size:11px;color:rgba(255,255,255,.85);background:rgba(0,0,0,.35);padding:1px 8px;border-radius:999px;pointer-events:none}
 #stage{position:absolute;width:7%;z-index:2;text-align:center;transform:translate(-50%,-100%);transition:opacity .35s ease}
-.rchip{position:absolute;z-index:3;transform:translate(-50%,-100%);text-align:center;transition:left 1.1s ease,top 1.1s ease}
+.rchip{position:absolute;z-index:3;transform:translate(-50%,-100%);text-align:center}
 .rchip img{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.85);object-fit:cover;display:block;margin:0 auto;background:#fff}
 .rchip span{font-size:10px;color:#fff;background:rgba(0,0,0,.45);padding:0 5px;border-radius:6px}
 #stage .vwrap{max-width:none;max-height:none}
@@ -245,7 +245,7 @@ function setAnim(key){
   if(next.readyState>=2) swap();
   else { next.addEventListener('loadeddata',swap); next.play().catch(()=>{}); }
 }
-let worldBusy=false, lastBtext='', lastSig='', lastWorld=null;
+let worldBusy=false, lastBtext='', lastSig='', lastWorld=null, lastResidents=[];
 const markers={};
 function chipFor(rw){
   const rbox=document.getElementById('rbox');
@@ -266,6 +266,15 @@ function frame(){
   requestAnimationFrame(frame);
   try{
   if(lastWorld && LOC){
+    for(const rw of lastResidents){
+      const chip=markers[rw.character]; if(!chip) continue;
+      const st=advanceLocal({location_id: rw.location_id || LEGACY2ID[rw.location], movement: rw.movement||null});
+      const rp=posAt(st);
+      if(!rp) continue;
+      chip.style.left=(rp[0]/19.2)+'%';
+      chip.style.top=(rp[1]/10.8)+'%';
+      chip.style.zIndex=3+Math.round(rp[1]/10);
+    }
     const p=posAt(lastWorld);
     if(p){
       const stage=document.getElementById('stage');
@@ -297,17 +306,13 @@ async function pollWorld(){
       serverSkew += (est-serverSkew)*(Math.abs(est-serverSkew)>1? 1 : 0.3);
     }
     lastWorld=w;
+    lastResidents=w.residents||[];
     const ew=advanceLocal(w);
     if(LOC){
       const seen=new Set();
       for(const rw of (w.residents||[])){
         seen.add(rw.character);
-        const chip=chipFor(rw);
-        const st={location_id: rw.location_id || LEGACY2ID[rw.location], movement: rw.movement||null};
-        const p=posAt(st);
-        if(!p) continue;
-        chip.style.left=(p[0]/19.2)+'%';
-        chip.style.top=(p[1]/10.8)+'%';
+        chipFor(rw);
       }
       document.querySelectorAll('.rchip').forEach(el=>{ if(!seen.has(el.dataset.name)){ delete markers[el.dataset.name]; el.remove(); } });
     }

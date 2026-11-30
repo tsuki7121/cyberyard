@@ -15,7 +15,8 @@
     "browse": 30,
     "chat": 10,
     "speak": 1
-   }
+   },
+   "world": true
   },
   "千问": {
    "api_key_env": "DASHSCOPE_KEY",
@@ -31,7 +32,8 @@
     "browse": 30,
     "chat": 10,
     "speak": 1
-   }
+   },
+   "world": true
   },
   "大肥鱼": {
    "api_key_env": "DASHSCOPE_KEY",

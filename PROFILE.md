@@ -218,3 +218,4 @@ Sol 评审挑了 6 个问题，最该先修的 3 个已修（回归测试 8 项�
 - 前端 v7：主图整幅舞台、地点标签、客户端逐帧复算位置（server_now 校时）、advanceLocal 推演到达；Sol 页面评审 SOL-PAGE-V7-REVIEW.md 八条已修七条（手机真机项留验收）。
 - 帧图管线：绿幕源直抠 RGBA 帧（webm 的 alpha ffmpeg 读不出，帧走绿幕源）；走路 8 帧在 assets/frames/walk/ + manifest.json，合成验过。
 - 2026-12-01 02:00 v7 部署上线：服务器备份 fish.db.bak-pre-v7-20261201 + config/fish/run.py 的 .bak-pre-v7；大肥鱼旧地点"阳台"按契约迁到院子；上线冒烟：绯发消息告知新院子，她回复说去大树下试新路并真的走过去了（yard→yard_tree，首趟真实自主步行）。随后舞台换透明 webm（anims-alpha 四条，/assets 白名单加 .webm），GitHub 已推 5701484 + 本次提交，tag v6-live 留作回退。
+- 2026-12-01 03:00 千问/Kimi 迁移到地图系统（规划 §10 落地）：deploy 配置三人全开 world；旧地点迁移 Kimi 阳台→院子、千问 鱼缸边→客厅；后端 residents 本就带 location_id/movement（world_state 通用），前端头像牌改为逐帧 posAt 定位、去掉 CSS 过渡补平。上线实测：绯 @Kimi 告知新路，她回复要去大树下并真的走了过去（首趟住户自发步行）。
