@@ -112,9 +112,9 @@ class CountingProvider:
         except Exception:
             pass
 
-    def chat(self, prompt, temperature=0.7):
+    def chat(self, prompt, temperature=0.7, kind="chat"):
         reply = self.inner.chat(prompt, temperature=temperature)
-        self._report("chat", prompt, reply)
+        self._report(kind, prompt, reply)
         return reply
 
     def embed(self, text):

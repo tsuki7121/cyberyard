@@ -126,12 +126,21 @@ class FishLife:
         except LLMError:
             return None
 
+    def _chat(self, prompt, kind="chat", temperature=0.7):
+        """带用途记账的模型调用（Sol 找问题评审：usage 只分 chat/embed
+        看不清 token 花在规划还是聊天）。裸 provider 不认 kind 参数，
+        退回普通调用。"""
+        try:
+            return self.llm.chat(prompt, temperature=temperature, kind=kind)
+        except TypeError:
+            return self.llm.chat(prompt, temperature=temperature)
+
     def score_importance(self, content):
         try:
-            out = self.llm.chat(
+            out = self._chat(
                 prompts.SCORE_IMPORTANCE.format(name=self.name,
                                                 content=content),
-                temperature=0)
+                kind="score", temperature=0)
             m = re.search(r"(10|[1-9])", out)
             return int(m.group(0)) if m else 3
         except LLMError:
@@ -173,10 +182,10 @@ class FishLife:
         """对一条已选定的热榜条目反应并落记忆。只对标题+简介反应，
         没看过正文不许写"看过"。"""
         try:
-            reaction = self.llm.chat(prompts.READ_ITEM.format(
+            reaction = self._chat(prompts.READ_ITEM.format(
                 name=self.name,
                 title=item["title"], desc=item.get("desc", "")),
-                temperature=0.7)
+                kind="perceive", temperature=0.7)
         except LLMError as e:
             self._log_error("read", e)
             return None
@@ -239,9 +248,9 @@ class FishLife:
         listing = "\n".join(
             f"{i}. {it['title']}" for i, it in enumerate(items))
         try:
-            out = self.llm.chat(prompts.PICK_INTERESTING.format(
+            out = self._chat(prompts.PICK_INTERESTING.format(
                 name=self.name,
-                identity=identity, items=listing), temperature=0.3)
+                identity=identity, items=listing), kind="perceive", temperature=0.3)
             picks = _parse_json(out, [])
         except LLMError as e:
             self._log_error("pick", e)
@@ -288,8 +297,8 @@ class FishLife:
         upper = max(m["id"] for m in pool)
         listing = "\n".join(f"#{m['id']} {m['content']}" for m in pool)
         try:
-            q_out = self.llm.chat(prompts.REFLECT_QUESTIONS.format(
-                name=self.name, memories=listing), temperature=0.5)
+            q_out = self._chat(prompts.REFLECT_QUESTIONS.format(
+                name=self.name, memories=listing), kind="reflect", temperature=0.5)
         except LLMError as e:
             self._log_error("reflect_q", e)
             return {"triggered": False, "accumulated": total}
@@ -304,9 +313,9 @@ class FishLife:
         answered = 0  # 至少一个问题拿到可解析的回答，才算有效跑完
         for q in questions[:3]:
             try:
-                i_out = self.llm.chat(prompts.REFLECT_INSIGHTS.format(
+                i_out = self._chat(prompts.REFLECT_INSIGHTS.format(
                     name=self.name,
-                    question=q, memories=listing), temperature=0.5)
+                    question=q, memories=listing), kind="reflect", temperature=0.5)
             except LLMError as e:
                 self._log_error("reflect_i", e)
                 continue
@@ -377,8 +386,8 @@ class FishLife:
 
     def _maybe_candidate(self, text, evidence_ids, pool_by_id):
         try:
-            out = self.llm.chat(prompts.PREFERENCE_CHECK.format(
-                name=self.name, insight=text), temperature=0)
+            out = self._chat(prompts.PREFERENCE_CHECK.format(
+                name=self.name, insight=text), kind="preference", temperature=0)
         except LLMError:
             return
         if "是" not in out:
@@ -444,7 +453,7 @@ class FishLife:
         limits = ("、".join(used_up) + "（今天次数已用完，别再安排）"
                   if used_up else "（无）")
         try:
-            out = self.llm.chat(prompts.MAKE_PLAN.format(
+            out = self._chat(prompts.MAKE_PLAN.format(
                 name=self.name,
                 segment=st.get("segment", "白日"),
                 limits=limits,
@@ -456,7 +465,7 @@ class FishLife:
                 state=json.dumps(st, ensure_ascii=False),
                 identity=identity,
                 open_items=json.dumps(open_items, ensure_ascii=False),
-                memories=listing), temperature=0.6)
+                memories=listing), kind="plan", temperature=0.6)
             plan = _parse_json(out, None)
         except LLMError as e:
             self._log_error("plan", e)
@@ -801,12 +810,12 @@ class FishLife:
         recent = self.db.recent(8, types=("observation", "reflection"))
         listing = "\n".join(m["content"] for m in recent) or "（暂无）"
         try:
-            line = self.llm.chat(
+            line = self._chat(
                 f"你就是{self.name}，刚想主动在聊天室说句话。"
                 f"你刚才在忙/想的事：{plan.get('detail', '')}。"
                 f"最近的记忆：{listing}。"
                 "说一句自然的、像真人随口分享的话，不要提你是AI。"
-                "只输出这句话。", temperature=0.8)
+                "只输出这句话。", kind="speak", temperature=0.8)
         except LLMError as e:
             self._log_error("speak", e)
             self.db.release_action("speak", today)
@@ -860,7 +869,7 @@ class FishLife:
         else:
             position = f"你现在在{self.location()}。"
         try:
-            reply = self.llm.chat(prompts.CHAT_REPLY.format(
+            reply = self._chat(prompts.CHAT_REPLY.format(
                 name=self.name,
                 identity=identity,
                 state=json.dumps(self._status(), ensure_ascii=False),
@@ -868,7 +877,7 @@ class FishLife:
                 plan=plan.get("detail", "（暂无）"),
                 memories=memories, history=history,
                 author=author, text=text,
-                stickers=stickers), temperature=0.8)
+                stickers=stickers), kind="chat", temperature=0.8)
         except LLMError as e:
             self._log_error("chat", e)
             return None  # 失败就沉默，不冒充她说话
