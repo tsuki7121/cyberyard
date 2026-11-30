@@ -1,1 +1,409 @@
-{"edges":[{"a":"living_room","b":"hall","path":{"M1":[[914,385],[960,470],[1000,545]]},"seconds":5},{"a":"bedroom","b":"hall","path":{"M1":[[1087,400],[1030,470],[1000,545]]},"seconds":5},{"a":"study","b":"hall","path":{"M1":[[912,505],[1000,545]]},"seconds":3},{"a":"kitchen","b":"hall","path":{"M1":[[1085,510],[1000,545]]},"seconds":3},{"a":"hall","b":"yard","path":{"M1":[[1000,545],[960,620],[826,700]]},"seconds":6},{"a":"yard","b":"yard_tree","path":{"M1":[[826,700],[600,690],[351,664]]},"seconds":10},{"a":"yard","b":"yard_bench","path":{"M1":[[826,700],[620,720],[442,745]]},"seconds":8},{"a":"yard_tree","b":"yard_bench","path":{"M1":[[351,664],[442,745]]},"seconds":4},{"a":"yard","b":"shop_front","path":{"M1":[[826,700],[1200,690],[1590,610]]},"seconds":15},{"a":"shop_front","b":"shop","path":{"M1":[[1590,610],[1660,600]]},"seconds":2}],"locations":[{"aliases":["沙发那","电视那"],"anchors":{"M1":{"cell":"75","foot":[914,385],"grid":"E4"}},"desc":"看电视、待着聊天的地方","id":"living_room","kind":"room","name":"客厅"},{"aliases":["睡觉的屋","床那"],"anchors":{"M1":{"cell":"67","foot":[1087,400],"grid":"F4"}},"desc":"睡觉休息的房间","id":"bedroom","kind":"room","name":"卧室"},{"aliases":["书桌那","看书的屋"],"anchors":{"M1":{"cell":"76","foot":[912,505],"grid":"E5"}},"desc":"看书、想事情的地方","id":"study","kind":"room","name":"书房"},{"aliases":["做饭的屋"],"anchors":{"M1":{"cell":"67","foot":[1085,510],"grid":"F5"}},"desc":"做饭、找吃的地方","id":"kitchen","kind":"room","name":"厨房"},{"aliases":["门口","玄关"],"anchors":{"M1":{"cell":"20","foot":[1000,545],"grid":"F6"}},"desc":"房子的出入口，屋里屋外的中转","id":"hall","kind":"room","name":"门厅"},{"aliases":["院里","院子中间"],"anchors":{"M1":{"cell":"34","foot":[826,700],"grid":"E7"}},"desc":"石板路交叉的院子中间","id":"yard","kind":"outdoor","name":"院子"},{"aliases":["树下"],"anchors":{"M1":{"cell":"81","foot":[351,664],"grid":"B7"}},"desc":"院里的大树，挂着灯串，树下能乘凉发呆","id":"yard_tree","kind":"outdoor","name":"大树下"},{"aliases":["椅子那","花坛边"],"anchors":{"M1":{"cell":"38","foot":[442,745],"grid":"C7"}},"desc":"花坛边的长椅，能坐着看院子","id":"yard_bench","kind":"outdoor","name":"长椅"},{"aliases":["商店门口"],"anchors":{"M1":{"cell":"26","foot":[1590,610],"grid":"I6"}},"desc":"小商店门前，全息招牌在头顶","id":"shop_front","kind":"outdoor","name":"小店门口"},{"aliases":["商店","小卖部"],"anchors":{"M1":{"cell":"65","foot":[1660,600],"grid":"I6"}},"desc":"院里的小商店，能逛逛看看有什么","id":"shop","kind":"shop","name":"小店"}],"maps":[{"height":1080,"id":"M1","image":"/assets/rooms/media-generation-yard-map-fei-0-cf892774-63a1-4d25-b84b-e97d0895798a.webp","name":"小院主图","width":1920}],"version":1}
+{
+ "edges": [
+  {
+   "a": "living_room",
+   "b": "hall",
+   "path": {
+    "M1": [
+     [
+      914,
+      385
+     ],
+     [
+      960,
+      470
+     ],
+     [
+      1000,
+      545
+     ]
+    ]
+   },
+   "seconds": 5
+  },
+  {
+   "a": "bedroom",
+   "b": "hall",
+   "path": {
+    "M1": [
+     [
+      1087,
+      400
+     ],
+     [
+      1030,
+      470
+     ],
+     [
+      1000,
+      545
+     ]
+    ]
+   },
+   "seconds": 5
+  },
+  {
+   "a": "study",
+   "b": "hall",
+   "path": {
+    "M1": [
+     [
+      912,
+      505
+     ],
+     [
+      1000,
+      545
+     ]
+    ]
+   },
+   "seconds": 3
+  },
+  {
+   "a": "kitchen",
+   "b": "hall",
+   "path": {
+    "M1": [
+     [
+      1085,
+      510
+     ],
+     [
+      1000,
+      545
+     ]
+    ]
+   },
+   "seconds": 3
+  },
+  {
+   "a": "hall",
+   "b": "yard",
+   "path": {
+    "M1": [
+     [
+      1000,
+      545
+     ],
+     [
+      960,
+      620
+     ],
+     [
+      826,
+      700
+     ]
+    ]
+   },
+   "seconds": 6
+  },
+  {
+   "a": "yard",
+   "b": "yard_tree",
+   "path": {
+    "M1": [
+     [
+      826,
+      700
+     ],
+     [
+      600,
+      690
+     ],
+     [
+      351,
+      664
+     ]
+    ]
+   },
+   "seconds": 10
+  },
+  {
+   "a": "yard",
+   "b": "yard_bench",
+   "path": {
+    "M1": [
+     [
+      826,
+      700
+     ],
+     [
+      620,
+      720
+     ],
+     [
+      442,
+      745
+     ]
+    ]
+   },
+   "seconds": 8
+  },
+  {
+   "a": "yard_tree",
+   "b": "yard_bench",
+   "path": {
+    "M1": [
+     [
+      351,
+      664
+     ],
+     [
+      442,
+      745
+     ]
+    ]
+   },
+   "seconds": 4
+  },
+  {
+   "a": "yard",
+   "b": "shop_front",
+   "path": {
+    "M1": [
+     [
+      826,
+      700
+     ],
+     [
+      1200,
+      690
+     ],
+     [
+      1590,
+      610
+     ]
+    ]
+   },
+   "seconds": 15
+  },
+  {
+   "a": "shop_front",
+   "b": "shop",
+   "path": {
+    "M1": [
+     [
+      1590,
+      610
+     ],
+     [
+      1660,
+      600
+     ]
+    ]
+   },
+   "seconds": 2
+  }
+ ],
+ "locations": [
+  {
+   "aliases": [
+    "沙发那",
+    "电视那",
+    "鱼缸边"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "75",
+     "foot": [
+      914,
+      385
+     ],
+     "grid": "E4"
+    }
+   },
+   "desc": "看电视、待着聊天的地方",
+   "id": "living_room",
+   "kind": "room",
+   "name": "客厅"
+  },
+  {
+   "aliases": [
+    "睡觉的屋",
+    "床那"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "67",
+     "foot": [
+      1087,
+      400
+     ],
+     "grid": "F4"
+    }
+   },
+   "desc": "睡觉休息的房间",
+   "id": "bedroom",
+   "kind": "room",
+   "name": "卧室"
+  },
+  {
+   "aliases": [
+    "书桌那",
+    "看书的屋"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "76",
+     "foot": [
+      912,
+      505
+     ],
+     "grid": "E5"
+    }
+   },
+   "desc": "看书、想事情的地方",
+   "id": "study",
+   "kind": "room",
+   "name": "书房"
+  },
+  {
+   "aliases": [
+    "做饭的屋"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "67",
+     "foot": [
+      1085,
+      510
+     ],
+     "grid": "F5"
+    }
+   },
+   "desc": "做饭、找吃的地方",
+   "id": "kitchen",
+   "kind": "room",
+   "name": "厨房"
+  },
+  {
+   "aliases": [
+    "门口",
+    "玄关"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "20",
+     "foot": [
+      1000,
+      545
+     ],
+     "grid": "F6"
+    }
+   },
+   "desc": "房子的出入口，屋里屋外的中转",
+   "id": "hall",
+   "kind": "room",
+   "name": "门厅"
+  },
+  {
+   "aliases": [
+    "院里",
+    "院子中间",
+    "阳台"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "34",
+     "foot": [
+      826,
+      700
+     ],
+     "grid": "E7"
+    }
+   },
+   "desc": "石板路交叉的院子中间",
+   "id": "yard",
+   "kind": "outdoor",
+   "name": "院子"
+  },
+  {
+   "aliases": [
+    "树下"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "81",
+     "foot": [
+      351,
+      664
+     ],
+     "grid": "B7"
+    }
+   },
+   "desc": "院里的大树，挂着灯串，树下能乘凉发呆",
+   "id": "yard_tree",
+   "kind": "outdoor",
+   "name": "大树下"
+  },
+  {
+   "aliases": [
+    "椅子那",
+    "花坛边"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "38",
+     "foot": [
+      442,
+      745
+     ],
+     "grid": "C7"
+    }
+   },
+   "desc": "花坛边的长椅，能坐着看院子",
+   "id": "yard_bench",
+   "kind": "outdoor",
+   "name": "长椅"
+  },
+  {
+   "aliases": [
+    "商店门口"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "26",
+     "foot": [
+      1590,
+      610
+     ],
+     "grid": "I6"
+    }
+   },
+   "desc": "小商店门前，全息招牌在头顶",
+   "id": "shop_front",
+   "kind": "outdoor",
+   "name": "小店门口"
+  },
+  {
+   "aliases": [
+    "商店",
+    "小卖部"
+   ],
+   "anchors": {
+    "M1": {
+     "cell": "65",
+     "foot": [
+      1660,
+      600
+     ],
+     "grid": "I6"
+    }
+   },
+   "desc": "院里的小商店，能逛逛看看有什么",
+   "id": "shop",
+   "kind": "shop",
+   "name": "小店"
+  }
+ ],
+ "maps": [
+  {
+   "height": 1080,
+   "id": "M1",
+   "image": "/assets/rooms/media-generation-yard-map-fei-0-cf892774-63a1-4d25-b84b-e97d0895798a.webp",
+   "name": "小院主图",
+   "width": 1920
+  }
+ ],
+ "version": 1
+}
