@@ -24,8 +24,9 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 #housepic{width:100%;display:block;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.45)}
 .zone{position:absolute;border-radius:6px;background:rgba(8,12,20,.34);transition:background .5s ease,box-shadow .5s ease;pointer-events:none;z-index:1}
 .zone.here{background:rgba(0,0,0,0);box-shadow:inset 0 0 0 2px rgba(245,158,11,.75),inset 0 0 26px rgba(245,158,11,.22)}
-.zname{position:absolute;z-index:1;font-size:11px;background:rgba(0,0,0,.38);color:#fff;padding:1px 7px;border-radius:999px;pointer-events:none;transform:translate(-50%,-100%);transition:background .4s}
+.zname{position:absolute;z-index:2;font-size:11px;background:rgba(0,0,0,.38);color:#fff;padding:1px 7px;border-radius:999px;pointer-events:none;transform:translate(-50%,-100%);transition:background .4s}
 .zname.here{background:rgba(245,158,11,.8)}
+#daynight{position:absolute;inset:0;border-radius:14px;pointer-events:none;z-index:1;transition:background 2.5s ease}
 #stage{position:absolute;width:7%;z-index:2;text-align:center;transform:translate(-50%,-100%);transition:opacity .35s ease}
 .rchip{position:absolute;z-index:3;transform:translate(-50%,-100%);text-align:center;transition:left 1.1s ease,top 1.1s ease}
 .rchip img{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.85);object-fit:cover;display:block;margin:0 auto;background:#fff}
@@ -65,6 +66,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 <div class="scenebg"></div>
 <div id="housewrap">
 <img id="housepic" src="/assets/rooms/media-generation-yard-map-fei-0-cf892774-63a1-4d25-b84b-e97d0895798a.webp" alt="赛博小院" width="1920" height="1080">
+<div id="daynight"></div>
 <div id="labels"></div>
 <div id="stage" style="display:none;left:42.5%;top:57.5%"><div><span id="bubble"></span></div>
 <div class="vwrap">
@@ -330,6 +332,18 @@ async function pollWorld(){
   }catch(e){ dot.style.display='block'; }
   finally{ worldBusy=false; }
 }
+/* 日夜光影模块：跟着真实时间走，图不重画、只叠一层光。 */
+function dayNight(){
+  const h=new Date().getHours()+new Date().getMinutes()/60;
+  let bg;
+  if(h>=6&&h<8) bg='linear-gradient(rgba(255,170,90,.16),rgba(30,40,80,.08))';
+  else if(h>=8&&h<17) bg='linear-gradient(rgba(255,252,235,.10),rgba(255,252,235,.02))';
+  else if(h>=17&&h<19.5) bg='linear-gradient(rgba(255,120,60,.13),rgba(60,30,80,.10))';
+  else if(h>=19.5&&h<22) bg='linear-gradient(rgba(14,20,58,.26),rgba(10,14,40,.32))';
+  else bg='linear-gradient(rgba(6,10,38,.44),rgba(4,8,30,.50))';
+  document.getElementById('daynight').style.background=bg;
+}
+dayNight(); setInterval(dayNight,60000);
 loadLoc().then(()=>{ lastSig=''; pollWorld(); });
 setInterval(pollWorld,4000); pollWorld();
 requestAnimationFrame(frame);
