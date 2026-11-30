@@ -777,8 +777,17 @@ def life_loop(life, lock_free_tick=None, interval=1800, catchup=False):
                 if not plan and _should_wake(life, st):
                     if life.make_plan():
                         life.db.set_state("last_wake", life.now())
+                acted = None
                 if life.db.get_state("current_plan"):
-                    life.act()
+                    acted = life.act()
+                # 每轮一行诊断（Sol 找问题评审）：光看最终状态和记忆
+                # 分不清"没醒/醒了没计划/计划做完"，日志里留痕。
+                print(f"[loop] {life.name} boredom={st.get('boredom', 0):.2f} "
+                      f"sleepiness={st.get('sleepiness', 0):.2f} "
+                      f"plan={'Y' if life.db.get_state('current_plan') else 'N'} "
+                      f"acted={acted} "
+                      f"moving={'Y' if life.db.get_state('movement') else 'N'}",
+                      flush=True)
             life.reflect_if_needed()
         except Exception as e:
             life._log_error("loop", e)
