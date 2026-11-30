@@ -475,7 +475,9 @@ def _at_target(content, all_lives, main_life):
     返回 None，走原来的主住户同步回复。只认最先出现的一位。"""
     if not all_lives:
         return None
-    low = content.lower()  # 英文名不分大小写（@kimi 也算点名）
+    # 英文名不分大小写（@kimi 也算点名）；全角＠和语音输入的
+    # "艾特"也算 @（只用于匹配，不改存下来的原文）。
+    low = content.lower().replace("＠", "@").replace("艾特", "@")
     found = None  # (位置, 名字)：开头点名位置记 -1，优先级最高
     for name in all_lives:
         aliases = [name] + [a for a, t in AT_ALIASES.items() if t == name]
