@@ -844,7 +844,9 @@ class FishLife:
         if catalog:
             stickers = ("\n你还有这些表情包，聊到兴头上可以发一个："
                         "想发就在回复的最后单独加上 &&分类名&&，"
-                        "不想发就别加。\n" + catalog)
+                        "不想发就别加。选的分类要和你这句话的内容对得上"
+                        "（比如在户外吹风就别发要睡觉的、聊吃食就别发哭的）。\n"
+                        + catalog)
         if self.world is not None:
             self.tick_movement()
             position = self.world.describe_position(

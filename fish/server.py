@@ -333,16 +333,29 @@ async function pollWorld(){
   finally{ worldBusy=false; }
 }
 /* 日夜光影模块：跟着真实时间走，图不重画、只叠一层光。 */
+function fitMap(){
+  /* 地图整幅入框：按 layout 里扣掉聊天栏后的可用区域等比缩放，
+     不靠 CSS 猜尺寸——窗口再窄也保证房子和住户都在画面里。 */
+  const L=document.getElementById('layout'), hw=document.getElementById('housewrap');
+  if(!L||!hw) return;
+  const narrow=window.innerWidth<=760;
+  const aw=narrow? L.clientWidth : L.clientWidth-400;
+  const ah=narrow? L.clientHeight*0.52 : L.clientHeight;
+  const w=Math.max(260, Math.min(aw-8, ah*16/9));
+  hw.style.width=w+'px';
+}
+window.addEventListener('resize', fitMap);
 function dayNight(){
   const h=new Date().getHours()+new Date().getMinutes()/60;
   let bg;
   if(h>=6&&h<8) bg='linear-gradient(rgba(255,170,90,.16),rgba(30,40,80,.08))';
   else if(h>=8&&h<17) bg='linear-gradient(rgba(255,252,235,.10),rgba(255,252,235,.02))';
   else if(h>=17&&h<19.5) bg='linear-gradient(rgba(255,120,60,.13),rgba(60,30,80,.10))';
-  else if(h>=19.5&&h<22) bg='linear-gradient(rgba(14,20,58,.26),rgba(10,14,40,.32))';
-  else bg='linear-gradient(rgba(6,10,38,.44),rgba(4,8,30,.50))';
+  else if(h>=19.5&&h<22) bg='linear-gradient(rgba(14,20,58,.20),rgba(10,14,40,.25))';
+  else bg='linear-gradient(rgba(6,10,38,.30),rgba(4,8,30,.36))';
   document.getElementById('daynight').style.background=bg;
 }
+fitMap(); setTimeout(fitMap,300);
 dayNight(); setInterval(dayNight,60000);
 loadLoc().then(()=>{ lastSig=''; pollWorld(); });
 setInterval(pollWorld,4000); pollWorld();
