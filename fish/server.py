@@ -35,7 +35,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 #bubble.pop{animation:pop .35s ease}
 @keyframes pop{0%{transform:scale(.92)}55%{transform:scale(1.05)}100%{transform:scale(1)}}
 .vwrap{position:relative;width:100%;max-width:225px;aspect-ratio:1;max-height:150px;margin:0 auto}
-.svid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .26s ease;mix-blend-mode:multiply;-webkit-mask-image:radial-gradient(ellipse 76% 76% at 50% 50%,#000 62%,transparent 97%);mask-image:radial-gradient(ellipse 76% 76% at 50% 50%,#000 62%,transparent 97%)}
+.svid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .26s ease;/* v7 透明 webm：真 alpha，不再正片叠底+羽化遮罩 */}
 .svid.on{opacity:1}
 .vshadow{width:55%;height:10px;margin:1px auto 0;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.45),transparent 70%)}
 #netdot{position:fixed;top:10px;right:12px;background:rgba(20,30,42,.9);border:1px solid rgba(255,255,255,.15);color:#cfd8e3;font-size:12px;padding:4px 10px;border-radius:999px;z-index:6}
@@ -68,8 +68,8 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 <div id="labels"></div>
 <div id="stage" style="display:none;left:42.5%;top:57.5%"><div><span id="bubble"></span></div>
 <div class="vwrap">
-<video id="svideoA" class="svid on" autoplay muted loop playsinline poster="/assets/fish-chibi-clean.webp"></video>
-<video id="svideoB" class="svid" muted loop playsinline poster="/assets/fish-chibi-clean.webp"></video>
+<video id="svideoA" class="svid on" autoplay muted loop playsinline poster="/assets/frames/walk/f0.webp"></video>
+<video id="svideoB" class="svid" muted loop playsinline poster="/assets/frames/walk/f0.webp"></video>
 </div><div class="vshadow"></div></div>
 <div id="rbox"></div>
 </div>
@@ -132,8 +132,8 @@ async function send(){
 document.getElementById('text').addEventListener('keydown',e=>{if(e.key==='Enter')send()});
 setInterval(poll,2000); poll();
 
-const ANIM={sleep:'/assets/anims/sleep.mp4',phone:'/assets/anims/phone.mp4',
-  tv:'/assets/anims/tv.mp4',walk:'/assets/anims/walk.mp4'};
+const ANIM={sleep:'/assets/anims-alpha/sleep.webm',phone:'/assets/anims-alpha/phone.webm',
+  tv:'/assets/anims-alpha/tv.webm',walk:'/assets/anims-alpha/walk.webm'};
 const LABEL={sleep:'在休息',phone:'在看手机',tv:'在客厅看电视',walk:'在路上'};
 const LEGACY2ID={'客厅':'living_room','书房':'study','阳台':'yard','鱼缸边':'living_room'};
 let LOC=null, locById={}, edgeByPair={};
@@ -461,7 +461,7 @@ def make_server(life, host="127.0.0.1", port=8765, admin_cfg=None,
                 rel = unquote(self.path[len("/assets/"):])
                 p = (root / rel).resolve()
                 ctype = {".png": "image/png", ".webp": "image/webp",
-                         ".jpg": "image/jpeg",
+                         ".jpg": "image/jpeg", ".webm": "video/webm",
                          ".mp4": "video/mp4"}.get(p.suffix.lower())
                 if (ctype is None or root not in p.parents
                         or not p.is_file()):
