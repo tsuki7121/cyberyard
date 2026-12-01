@@ -223,7 +223,8 @@
    "desc": "看电视、待着聊天的地方",
    "id": "living_room",
    "kind": "room",
-   "name": "客厅"
+   "name": "客厅",
+   "home_map": "M2"
   },
   {
    "aliases": [
@@ -251,7 +252,8 @@
    "desc": "睡觉休息的房间",
    "id": "bedroom",
    "kind": "room",
-   "name": "卧室"
+   "name": "卧室",
+   "home_map": "M2"
   },
   {
    "aliases": [
@@ -279,7 +281,8 @@
    "desc": "看书、想事情的地方",
    "id": "study",
    "kind": "room",
-   "name": "书房"
+   "name": "书房",
+   "home_map": "M2"
   },
   {
    "aliases": [
@@ -306,7 +309,8 @@
    "desc": "做饭、找吃的地方",
    "id": "kitchen",
    "kind": "room",
-   "name": "厨房"
+   "name": "厨房",
+   "home_map": "M2"
   },
   {
    "aliases": [
@@ -339,7 +343,8 @@
    "desc": "房子的出入口，屋里屋外的中转",
    "id": "hall",
    "kind": "room",
-   "name": "门厅"
+   "name": "门厅",
+   "home_map": "M2"
   },
   {
    "aliases": [
@@ -413,6 +418,14 @@
       610
      ],
      "grid": "I6"
+    },
+    "M3": {
+     "cell": "47",
+     "foot": [
+      1430,
+      950
+     ],
+     "grid": "H9"
     }
    },
    "desc": "小商店门前，全息招牌在头顶",
@@ -433,12 +446,21 @@
       600
      ],
      "grid": "I6"
+    },
+    "M3": {
+     "cell": "57",
+     "foot": [
+      880,
+      950
+     ],
+     "grid": "E9"
     }
    },
    "desc": "院里的小商店，能逛逛看看有什么",
    "id": "shop",
    "kind": "shop",
-   "name": "小店"
+   "name": "小店",
+   "home_map": "M3"
   }
  ],
  "maps": [
@@ -454,6 +476,13 @@
    "id": "M2",
    "image": "/assets/rooms/media-generation-yard-map-m2-interior-fei-0-eb8ce7e9-73d0-441c-b92d-0038f028a85f.webp",
    "name": "屋里",
+   "width": 1920
+  },
+  {
+   "height": 1080,
+   "id": "M3",
+   "image": "/assets/rooms/media-generation-yard-map-m3-shop-fei-0-d60b2302-20b5-4b83-8c48-ae3b02649f6f.webp",
+   "name": "小店",
    "width": 1920
   }
  ],

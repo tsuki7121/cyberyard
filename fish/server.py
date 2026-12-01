@@ -353,7 +353,7 @@ async function pollWorld(){
       for(const x of [w, ...(w.residents||[])]){
         const ax=advanceLocal(x);
         if(!ax.location_id || !locById[ax.location_id]) continue;
-        const pm=locById[ax.location_id].anchors.M2? 'M2' : 'M1';
+        const pm=locById[ax.location_id].home_map || 'M1';
         counts[pm]=(counts[pm]||0)+1;
       }
       document.querySelectorAll('.mtab').forEach(b=>{
