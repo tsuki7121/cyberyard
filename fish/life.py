@@ -191,13 +191,8 @@ class FishLife:
             return None
         # 无聊看内容新不新鲜：先算跟最近看过的标题像不像（必须在
         # 本条落库之前算，不然会跟自己比成"重复"）。
-        recent_titles = []
-        for m in self.db.recent(6, types=("observation",)):
-            mm = re.search(r"《(.+?)》", m["content"])
-            if mm:
-                recent_titles.append(mm.group(1))
         novel = all(_title_overlap(item["title"], t) < 0.35
-                    for t in recent_titles)
+                    for t in self._recent_seen_titles())
         mid = self.perceive(
             f"刷到一条《{item['title']}》：{reaction}",
             meta={"source_title": item["title"],
@@ -206,6 +201,15 @@ class FishLife:
         st["boredom"] = max(0.0, st["boredom"] - (0.25 if novel else 0.02))
         self._save_status(st)
         return mid
+
+    def _recent_seen_titles(self):
+        """最近 6 条观察里出现过的热榜标题（《》里的部分）。"""
+        titles = []
+        for m in self.db.recent(6, types=("observation",)):
+            mm = re.search(r"《(.+?)》", m["content"])
+            if mm:
+                titles.append(mm.group(1))
+        return titles
 
     def _remember_curious(self, item):
         """把好奇的条目记进未完事项：下一轮计划能凭稳定 id 续接，
@@ -244,6 +248,13 @@ class FishLife:
             mid = self._react_to_item(match[0])
             self._close_open_item(target_id)
             return [mid] if mid is not None else None
+        seen = self._recent_seen_titles()
+        items = [it for it in items
+                 if all(_title_overlap(it["title"], t) < 0.35
+                        for t in seen)]
+        if not items:
+            self.perceive("刷了一圈热榜，都是看过的了", score=False)
+            return []
         identity = self.db.get_identity("preferences", "（还没长出明确喜好）")
         listing = "\n".join(
             f"{i}. {it['title']}" for i, it in enumerate(items))
