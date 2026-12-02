@@ -98,7 +98,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 <script>
 let last=0;
 const AVATARS={'大肥鱼':'/assets/fish-avatar.png','千问':'/assets/qwen-avatar.png','Kimi':'/assets/kimi-avatar.png'};
-const FIGURES={'千问':'/assets/figures/qwen-full.webp','Kimi':'/assets/figures/kimi-full.webp'};
+const FIGURES={'千问':'/assets/figures/qwen-chibi.webp','Kimi':'/assets/figures/kimi-chibi.webp'};
 async function poll(){
   const r=await fetch('/api/messages?after='+last);
   const d=await r.json();
