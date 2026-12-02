@@ -35,8 +35,13 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 #wxlabel{position:absolute;left:10px;bottom:8px;z-index:2;font-size:11px;color:rgba(255,255,255,.85);background:rgba(0,0,0,.35);padding:1px 8px;border-radius:999px;pointer-events:none}
 #stage{position:absolute;width:7%;z-index:2;text-align:center;transform:translate(-50%,-100%);transition:opacity .35s ease}
 .rchip{position:absolute;z-index:3;transform:translate(-50%,-100%);text-align:center}
-.rchip img{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.85);object-fit:cover;display:block;margin:0 auto;background:#fff}
+.rchip .avaimg{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.85);object-fit:cover;display:block;margin:0 auto;background:#fff}
 .rchip span{font-size:10px;color:#fff;background:rgba(0,0,0,.45);padding:0 5px;border-radius:6px}
+.rfig{position:absolute;z-index:3;transform:translate(-50%,-100%);text-align:center}
+.rfig .fname{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);white-space:nowrap;font-size:10px;color:#fff;background:rgba(0,0,0,.45);padding:0 5px;border-radius:6px}
+.rfig .figbob{position:relative}
+.rfig .figimg{display:block;margin:0 auto;will-change:transform}
+.rfig .fsh{position:absolute;left:50%;bottom:-3px;transform:translateX(-50%);width:58%;height:8px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.4),transparent 70%)}
 #stage .vwrap{max-width:none;max-height:none}
 #bubble{position:absolute;bottom:calc(100% + 3px);left:50%;translate:-50% 0;white-space:nowrap;background:rgba(43,82,120,.95);border-radius:999px;padding:3px 12px;font-size:12.5px;box-shadow:0 2px 8px rgba(0,0,0,.35)}
 #bubble.pop{animation:pop .35s ease}
@@ -93,6 +98,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 <script>
 let last=0;
 const AVATARS={'大肥鱼':'/assets/fish-avatar.png','千问':'/assets/qwen-avatar.png','Kimi':'/assets/kimi-avatar.png'};
+const FIGURES={'千问':'/assets/figures/qwen-full.webp','Kimi':'/assets/figures/kimi-full.webp'};
 async function poll(){
   const r=await fetch('/api/messages?after='+last);
   const d=await r.json();
@@ -290,10 +296,26 @@ function chipFor(rw){
   const rbox=document.getElementById('rbox');
   let chip=markers[rw.character];
   if(!chip){
-    chip=document.createElement('div'); chip.className='rchip'; chip.dataset.name=rw.character;
-    const im=document.createElement('img'); im.src=Object.hasOwn(AVATARS,rw.character)?AVATARS[rw.character]:''; im.alt=rw.character;
-    const sp=document.createElement('span'); sp.textContent=rw.character;
-    chip.appendChild(im); chip.appendChild(sp); rbox.appendChild(chip);
+    if(Object.hasOwn(FIGURES,rw.character)){
+      /* 有全身立绘的住户：立绘 + 头顶名字牌，浮动/翻转在 frame() 里逐帧驱动 */
+      chip=document.createElement('div'); chip.className='rfig'; chip.dataset.name=rw.character;
+      const sp=document.createElement('span'); sp.className='fname'; sp.textContent=rw.character;
+      const bob=document.createElement('div'); bob.className='figbob';
+      const im=document.createElement('img'); im.className='figimg'; im.src=FIGURES[rw.character]; im.alt=rw.character;
+      im.addEventListener('error',()=>{ /* 立绘挂了就摘掉条目，下一轮回退头像牌（Sol 评审） */
+        delete FIGURES[rw.character]; delete markers[rw.character]; chip.remove(); });
+      const sh=document.createElement('div'); sh.className='fsh';
+      bob.appendChild(im); bob.appendChild(sh);
+      chip.appendChild(sp); chip.appendChild(bob); rbox.appendChild(chip);
+      chip._img=im; chip._bob=bob;
+      chip._phase=[...rw.character].reduce((s,c)=>s+c.charCodeAt(0),0)*1.37;
+      chip._face=1; chip._acc=0; chip._lx=null; chip._h=0;
+    } else {
+      chip=document.createElement('div'); chip.className='rchip'; chip.dataset.name=rw.character;
+      const im=document.createElement('img'); im.className='avaimg'; im.src=Object.hasOwn(AVATARS,rw.character)?AVATARS[rw.character]:''; im.alt=rw.character;
+      const sp=document.createElement('span'); sp.textContent=rw.character;
+      chip.appendChild(im); chip.appendChild(sp); rbox.appendChild(chip);
+    }
     markers[rw.character]=chip;
   }
   return chip;
@@ -305,6 +327,8 @@ function frame(){
   requestAnimationFrame(frame);
   try{
   if(lastWorld && LOC){
+    let wrapH=null;
+    const tNow=performance.now()/1000;
     for(const rw of lastResidents){
       const chip=markers[rw.character]; if(!chip) continue;
       const st=advanceLocal({location_id: rw.location_id || LEGACY2ID[rw.location], movement: rw.movement||null});
@@ -314,6 +338,27 @@ function frame(){
       chip.style.left=(rp[0]/19.2)+'%';
       chip.style.top=(rp[1]/10.8)+'%';
       chip.style.zIndex=3+Math.round(rp[1]/10);
+      if(chip._img){
+        /* 立绘：高度跟主住户舞台同一套纵深缩放（脚底越靠前越大），
+           静止轻浮、走路小跳，朝向按水平位移方向翻转 */
+        if(wrapH===null) wrapH=document.getElementById('housewrap').clientHeight;
+        if(wrapH>0){
+          const hPx=wrapH*(5.2+3.4*(rp[1]/1080))*16/900*1.15;
+          if(Math.abs(chip._h-hPx)>1){ chip._h=hPx; chip._img.style.height=hPx.toFixed(0)+'px'; }
+          const moving=!!st.movement;
+          if(chip._lx!==null){
+            /* 位移逐帧累积再判向，免得高刷屏下每帧位移太小永远不翻面（Sol 评审） */
+            chip._acc+=rp[0]-chip._lx;
+            if(chip._acc>2){ chip._face=1; chip._acc=0; }
+            else if(chip._acc<-2){ chip._face=-1; chip._acc=0; }
+          }
+          chip._lx=rp[0];
+          const s=Math.sin(tNow*(moving?2.3:0.5)*Math.PI*2+chip._phase);
+          const bobY=moving? -Math.abs(s)*5 : s*2.2;
+          if(chip._faceT!==chip._face){ chip._faceT=chip._face; chip._bob.style.transform='scaleX('+chip._face+')'; }
+          chip._img.style.transform='translateY('+bobY.toFixed(1)+'px)';
+        }
+      }
     }
     const p=posAt(lastWorld,curMap);
     const stage=document.getElementById('stage');
@@ -368,7 +413,7 @@ async function pollWorld(){
         seen.add(rw.character);
         chipFor(rw);
       }
-      document.querySelectorAll('.rchip').forEach(el=>{ if(!seen.has(el.dataset.name)){ delete markers[el.dataset.name]; el.remove(); } });
+      document.querySelectorAll('.rchip,.rfig').forEach(el=>{ if(!seen.has(el.dataset.name)){ delete markers[el.dataset.name]; el.remove(); } });
     }
     const key=pickAnim(ew);
     let doing=(w.doing||'').trim();
