@@ -1059,15 +1059,19 @@ class FishLife:
                                         allow_pass=True)
             except Exception as e:
                 # 同 catchup：库操作异常退名额，别白扣（模型错误
-                # chat_reply 内部已吞掉返回 None）。
+                # chat_reply 内部已吞掉返回 None）。锚点也照常
+                # 推进：水位已经过了这条，锚点停在原地会让两边
+                # 进度不一致（Sol 复核）。
                 self.db.release_action("chat", today)
                 self._log_error("consider", e)
+                self._bump_anchor(msg_id)
                 return None
             # 接/不接/失败都算这轮已由我处理：锚点只许前进（并发
             # 评估乱序完成时不许倒退），防 catchup 转头去接主住户
-            # 的回复、同轮再评估一次（Sol 评审 P1）。
-            if msg_id > int(self.db.get_state("chat_anchor") or 0):
-                self.db.set_state("chat_anchor", msg_id)
+            # 的回复、同轮再评估一次（Sol 评审 P1）。锚点推进走
+            # _bump_anchor 自带兜底，抛异常不许连累下面的退名额
+            # （Sol 复核）。
+            self._bump_anchor(msg_id)
             if reply is None or reply == PASS_MARK:
                 # 没接话就不占"开口"名额：评估次数已由上面的
                 # consider 日上限单独封顶，不靠 chat 配额重复计费。
@@ -1076,6 +1080,16 @@ class FishLife:
             return "replied"
         finally:
             self.chat_lock.release()
+
+    def _bump_anchor(self, msg_id):
+        """chat_anchor 单调推进：只许向前（并发评估乱序完成不许
+        倒退）；自带异常兜底，锚点写失败只记日志，不许把调用方
+        后面的退名额/收尾拖下水（Sol 复核）。"""
+        try:
+            if msg_id > int(self.db.get_state("chat_anchor") or 0):
+                self.db.set_state("chat_anchor", msg_id)
+        except Exception as e:
+            self._log_error("consider-anchor", e)
 
 
 def _similar(a, b):

@@ -126,16 +126,30 @@ function fmtTime(ts){
   if(d.getFullYear()!==now.getFullYear()) return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm;
   return (d.getMonth()+1)+'月'+d.getDate()+'日 '+hm;
 }
-/* 轮询串行化：定时轮询与发送后的强制轮询共用一条链，绝不重叠
-   发请求——两份响应拿同一个 last 会把同一条消息渲染两遍
-   （Sol 评审）。 */
-let pollChain=Promise.resolve();
+/* 轮询串行化+合并：同一时刻只跑一趟 pollOnce——两份响应拿同一
+   个 last 会把同一条消息渲染两遍（Sol 评审）。忙时定时轮询直接
+   跳过（下一趟照样按 last 增量取，不丢消息）；发送后的强制轮
+   询只记一个待办、忙完补跑一趟，队列最多积一趟，不会越排越
+   长。单趟请求带 10 秒超时，卡死的请求不许堵死后面所有轮询
+   （Sol 复核）。 */
+let pollBusy=false, pollForcePending=false;
 function poll(force){
-  pollChain=pollChain.then(()=>pollOnce(force)).catch(()=>{});
-  return pollChain;
+  if(pollBusy){ if(force) pollForcePending=true; return; }
+  pollBusy=true;
+  (async()=>{
+    try{ await pollOnce(force); }catch(e){}
+    finally{
+      pollBusy=false;
+      if(pollForcePending){ pollForcePending=false; poll(true); }
+    }
+  })();
 }
 async function pollOnce(force){
-  const r=await fetch('/api/messages?after='+last);
+  const ctl=new AbortController();
+  const timer=setTimeout(()=>ctl.abort(),10000);
+  let r;
+  try{ r=await fetch('/api/messages?after='+last,{signal:ctl.signal}); }
+  finally{ clearTimeout(timer); }
   const d=await r.json();
   const box=document.getElementById('msgs');
   /* 贴底跟随：追加前先看用户是不是就在底部附近（80px 内），在才
