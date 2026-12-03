@@ -31,6 +31,11 @@ def _local(now):
 
 REFLECT_THRESHOLD_TRIAL = 40  # 试运行值，影子观测后由数据定
 
+# "不接"标记：事件触发评估时，住户可以只回这几个字表示不接话，
+# 软件摘掉不落库（与 [[去：…]]、&&表情包&& 同一套标记纪律：
+# 只认回复全文等于标记，避免误删正文）。
+PASS_MARK = "[[不接]]"
+
 # 世界模型（v3 轻量版）：先用文本区域，3D 小屋以后按这份区域表映射，
 # 引擎只给结构化世界状态（/api/world），表现层爱怎么画怎么画。
 ROOMS = ("客厅", "书房", "阳台", "鱼缸边")
@@ -97,6 +102,9 @@ class FishLife:
         # 同一人物的动作串行：生活循环与管理页手动动作共用这把锁，
         # 不许两边同时执行/覆盖同一个计划（Sol 总评审）。
         self.act_lock = threading.RLock()
+        # 事件触发评估的串行锁：同一位住户同一时刻只评估一条消息，
+        # 正在评估时新递来的机会直接跳过（她正忙着看上一条）。
+        self.chat_lock = threading.Lock()
         self.db.seed_identity()
         if self.db.get_state("status") is None:
             self.db.set_state("status", {
@@ -845,7 +853,8 @@ class FishLife:
 
     # ---------- 聊天 ----------
 
-    def chat_reply(self, author, text, incoming_stored=False):
+    def chat_reply(self, author, text, incoming_stored=False,
+                   allow_pass=False):
         if not incoming_stored:
             self.db.add_message(author, text, now=self.now())
         self.perceive(f"{author}对我说：{text}", type="chat")
@@ -880,19 +889,33 @@ class FishLife:
                 "身体只认标记；不想动就别加。")
         else:
             position = f"你现在在{self.location()}。"
+        prompt = prompts.CHAT_REPLY.format(
+            name=self.name,
+            identity=identity,
+            state=json.dumps(self._status(), ensure_ascii=False),
+            position=position,
+            plan=plan.get("detail", "（暂无）"),
+            memories=memories, history=history,
+            author=author, text=text,
+            stickers=stickers)
+        if allow_pass:
+            # 事件触发的"看一眼"：允许她明确表示不接（返回 PASS_MARK，
+            # 不落库）。同步/@ 路径不给这个选项，行为不变。
+            prompt += prompts.CHAT_PASS_SUFFIX
         try:
-            reply = self._chat(prompts.CHAT_REPLY.format(
-                name=self.name,
-                identity=identity,
-                state=json.dumps(self._status(), ensure_ascii=False),
-                position=position,
-                plan=plan.get("detail", "（暂无）"),
-                memories=memories, history=history,
-                author=author, text=text,
-                stickers=stickers), kind="chat", temperature=0.8)
+            reply = self._chat(prompt, kind="chat", temperature=0.8)
         except LLMError as e:
             self._log_error("chat", e)
             return None  # 失败就沉默，不冒充她说话
+        if allow_pass and reply.strip() == PASS_MARK:
+            return PASS_MARK  # 她选择不接：不落库、不记"我回复了"
+        if allow_pass and PASS_MARK in reply:
+            # 组合输出（如 "[[不接]] &&开心&&" 或标记混在正文里）：
+            # 全文判定仍是唯一的"不接"判据，但这个保留标记绝不能
+            # 漏给人看——摘掉后为空就按不接处理（Sol 评审 P2）。
+            reply = reply.replace(PASS_MARK, "").strip()
+            if not reply:
+                return PASS_MARK
         # 移动标记 [[去：地名]]：她自己决定要换地方。可能在回复
         # 末尾，也可能在表情包标记之前（正文 [[去：厨房]] &&开心&&），
         # 两种排列都要摘干净，标记绝不能露给人看；走不通把原因记
@@ -939,7 +962,13 @@ class FishLife:
         值得接就回一句（Tsuki 2026-11-29 定的方向：看聊天框跟节律走，
         不是被 @ 就秒回）。主住户大肥鱼走 /api/send 同步回复，不走这里。
         防刷屏三道闸：只回 1 小时内的话；chat 日配额；住户之间的话，
-        自上一条人类消息以来我已接过一次就不再接，等人先开口。"""
+        自上一条人类消息以来我已接过一次就不再接，等人先开口。
+        与事件触发评估（chat_consider）共用一把 chat_lock 串行：
+        同一条消息不会被两条路径各评估一遍（Sol 评审 P1）。"""
+        with self.chat_lock:
+            return self._chat_catchup_inner()
+
+    def _chat_catchup_inner(self):
         last_seen = int(self.db.get_state("last_seen_msg") or 0)
         rows = self.db.messages_after(last_seen, limit=200)
         if not rows:
@@ -978,6 +1007,75 @@ class FishLife:
             return None
         self.db.set_state("chat_anchor", last_human or latest["id"])
         return "replied"
+
+    def chat_consider(self, author, text, msg_id):
+        """事件触发的"看一眼"（Tsuki 2026-12-03 定的口径）：聊天室是
+        公共的，人类刚说的话我本来就能看见；软件按我的状态把"第一眼
+        机会"递给我（挑谁由 server._pick_considerer 按无聊值等客观量
+        定），接不接话由我本人定——模型可以回 [[不接]]，软件不强制。
+        回复目标就是这条人类消息本身，不会被主住户的回复顶掉。
+        两道独立的量：consider 日上限数"评估次数"（默认 30，占了
+        不退，防连发烧额度）；chat 日配额与 catchup 共用、数"开口
+        次数"，真开口才占，"不接"/失败退回。水位推到这条消息、
+        锚点单调推到这条：catchup 不重复处理同一条，接/不接/失败
+        都不会转头去接主住户的回复形成同轮二次评估。返回
+        'replied'/'passed'/None。"""
+        if not self.chat_lock.acquire(blocking=False):
+            return None  # 正在评估上一条，这条机会让过去
+        try:
+            # 递机会时看的是旧状态，真轮到评估先复查一遍：已经困到
+            # 硬兜底/精力见底/刚躺下休息，就别吵她（Sol 评审）。
+            st = self._status() or {}
+            if st.get("sleepiness", 0) >= 0.85 \
+                    or st.get("energy", 1) <= 0.08:
+                return None
+            plan = self.db.get_state("current_plan") or {}
+            if plan.get("activity") == "rest":
+                return None
+            # 水位已被 catchup（或更早的一次评估）推过这条：这条话
+            # 已经处理过，再评估就是同一句话花两次钱、甚至回两次
+            # （Sol 评审）。跳过不扣名额、不调模型。
+            if msg_id <= int(self.db.get_state("last_seen_msg") or 0):
+                return None
+            today = _local(self.now()).strftime("%Y-%m-%d")
+            # 评估次数单独设日上限、占了不退（Sol 评审 P1）：不然
+            # 人类连发、回回"不接"退掉 chat 名额，评估调用就成了
+            # 无上限烧额度。chat 配额只管开口次数，两道量分开。
+            eval_limit = int(self.quotas.get("consider", 30))
+            if not self.db.try_consume_action("consider", today,
+                                              eval_limit):
+                return None
+            limit = int(self.quotas.get("chat", 10))
+            if not self.db.try_consume_action("chat", today, limit):
+                return None
+            try:
+                # 水位推进也在退额 try 里：这几步读写抛异常时名额
+                # 要能退回去，不能白扣（Sol 评审）。
+                seen = int(self.db.get_state("last_seen_msg") or 0)
+                if msg_id > seen:
+                    self.db.set_state("last_seen_msg", msg_id)
+                reply = self.chat_reply(author, text,
+                                        incoming_stored=True,
+                                        allow_pass=True)
+            except Exception as e:
+                # 同 catchup：库操作异常退名额，别白扣（模型错误
+                # chat_reply 内部已吞掉返回 None）。
+                self.db.release_action("chat", today)
+                self._log_error("consider", e)
+                return None
+            # 接/不接/失败都算这轮已由我处理：锚点只许前进（并发
+            # 评估乱序完成时不许倒退），防 catchup 转头去接主住户
+            # 的回复、同轮再评估一次（Sol 评审 P1）。
+            if msg_id > int(self.db.get_state("chat_anchor") or 0):
+                self.db.set_state("chat_anchor", msg_id)
+            if reply is None or reply == PASS_MARK:
+                # 没接话就不占"开口"名额：评估次数已由上面的
+                # consider 日上限单独封顶，不靠 chat 配额重复计费。
+                self.db.release_action("chat", today)
+                return "passed" if reply == PASS_MARK else None
+            return "replied"
+        finally:
+            self.chat_lock.release()
 
 
 def _similar(a, b):

@@ -60,6 +60,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 .avaL{width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:15px;background:#3a5f8a;color:#fff}
 .m{padding:8px 12px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
 .m .who{font-size:12px;opacity:.65;margin-bottom:2px}
+.m .who .mtime{font-size:11px;color:#9db4cc;margin-left:6px}
 .fish .m{background:#1b2a3a}
 .me .m{background:#2b5278}
 .other .m{background:#232323}
@@ -96,15 +97,59 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 <button onclick="send()">发送</button>
 </div>
 <script>
-let last=0;
+let last=0, drawn=0;
 const AVATARS={'大肥鱼':'/assets/fish-avatar.png','千问':'/assets/qwen-avatar.png','Kimi':'/assets/kimi-avatar.png'};
 const FIGURES={'千问':'/assets/figures/qwen-chibi.webp','Kimi':'/assets/figures/kimi-chibi.webp'};
-async function poll(){
+/* 舞台标定（2026-12-03 统一，二轮细化）：三人共用一个"目标可见身高"
+   heightPx，各自再除以自己画面里的可见占比换算实际尺寸。占比全部
+   实测（alpha≥128 包围盒、多帧采样）：Q 版立绘裁到包围盒，千问
+   0.998 / Kimi 0.999；鱼的四条动画各有各的占比（见 FISHFRAC），
+   按当前动画取用，不再四条共用一个常数。基准 0.89 是鱼的历史观感
+   锚点（原框高公式 × 0.89），三人向它看齐；窄屏 narrow 加成三人
+   同乘。以后换图/换动画只改这两个表里的常数。 */
+const BASEFRAC=0.89;
+const VISFRAC={'千问':0.998,'Kimi':0.999};
+const FISHFRAC={walk:0.884,phone:0.881,sleep:0.882,tv:0.865};
+function heightPx(wrapH,y){
+  const narrow=window.innerWidth<=760? 1.35 : 1;
+  return wrapH*(5.2+3.4*(y/1080))*16/900*BASEFRAC*narrow;
+}
+function fmtTime(ts){
+  /* 消息时间：今天只给 HH:MM，往日的带上日期，跨年的带上年份。
+     她们知道几点，Tsuki 也得知道（2026-12-03 验收反馈）。
+     ts 是 created_at 秒；类型/范围不对一律不显示（Sol 评审）。 */
+  if(typeof ts!=='number'||!isFinite(ts)||ts<=0) return '';
+  const d=new Date(ts*1000), now=new Date();
+  if(isNaN(d.getTime())) return '';
+  const hm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  if(d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()&&d.getDate()===now.getDate()) return hm;
+  if(d.getFullYear()!==now.getFullYear()) return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm;
+  return (d.getMonth()+1)+'月'+d.getDate()+'日 '+hm;
+}
+/* 轮询串行化：定时轮询与发送后的强制轮询共用一条链，绝不重叠
+   发请求——两份响应拿同一个 last 会把同一条消息渲染两遍
+   （Sol 评审）。 */
+let pollChain=Promise.resolve();
+function poll(force){
+  pollChain=pollChain.then(()=>pollOnce(force)).catch(()=>{});
+  return pollChain;
+}
+async function pollOnce(force){
   const r=await fetch('/api/messages?after='+last);
   const d=await r.json();
   const box=document.getElementById('msgs');
+  /* 贴底跟随：追加前先看用户是不是就在底部附近（80px 内），在才
+     跟着滚；人家往上翻旧消息时新消息不许把人拽回去。首次加载
+     列表是空的、天然算贴底，打开就落在最新一条上。发送后 force
+     强制贴底。旧代码滚的是 window（body overflow:hidden 滚不动），
+     这才是"每次都要手动滚半天"的病根。 */
+  const stick=!!force||(box.scrollHeight-box.scrollTop-box.clientHeight<80);
   for(const m of d.messages){
     last=Math.max(last,m.id);
+    /* 渲染水位：轮询和 send 后的 poll 可能并发同发一批，慢回来的
+       旧批次不许重复追加、更不许排到新消息后面（Sol 评审 P1）。 */
+    if(m.id<=drawn) continue;
+    drawn=m.id;
     const me=document.getElementById('who').value;
     const kind=m.author==='大肥鱼'?'fish':(m.author===me?'me':'other');
     const row=document.createElement('div');
@@ -121,7 +166,15 @@ async function poll(){
     const div=document.createElement('div');
     div.className='m';
     div.innerHTML='<div class="who"></div><div class="body"></div>';
-    div.querySelector('.who').textContent=m.author;
+    const whoEl=div.querySelector('.who');
+    whoEl.textContent=m.author;
+    const mt=fmtTime(m.created_at);
+    if(mt){
+      const ts=document.createElement('span');
+      ts.className='mtime'; ts.textContent=mt;
+      ts.dataset.ts=m.created_at;
+      whoEl.appendChild(ts);
+    }
     const sm=m.content.match(/^\\[\\[sticker:(.+)\\]\\]$/);
     if(sm){
       const img=document.createElement('img');
@@ -135,7 +188,9 @@ async function poll(){
     row.appendChild(div);
     box.appendChild(row);
   }
-  if(d.messages.length) window.scrollTo(0,document.body.scrollHeight);
+  /* force 时哪怕这批是空的也要贴底：新消息可能已被并发的轮询
+     抢先追加过，发送者不能停在旧消息处（Sol 评审 P2）。 */
+  if(stick&&(d.messages.length||force)) box.scrollTop=box.scrollHeight;
 }
 async function send(){
   const t=document.getElementById('text');
@@ -143,10 +198,20 @@ async function send(){
   t.value='';
   await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({author:document.getElementById('who').value,content:v})});
-  poll();
+  poll(true);
 }
 document.getElementById('text').addEventListener('keydown',e=>{if(e.key==='Enter')send()});
 setInterval(poll,2000); poll();
+function refreshTimes(){
+  /* 跨午夜常开的页面：已渲染的时间戳要跟着日期走，昨天的消息
+     过了零点就该带上日期（fmtTime 的口径），不能永远停在
+     HH:MM（Sol 评审）。 */
+  document.querySelectorAll('.mtime').forEach(el=>{
+    const t=fmtTime(Number(el.dataset.ts));
+    if(t&&t!==el.textContent) el.textContent=t;
+  });
+}
+setInterval(refreshTimes,60000);
 
 const ANIM={sleep:'/assets/anims-alpha/sleep.webm',phone:'/assets/anims-alpha/phone.webm',
   tv:'/assets/anims-alpha/tv.webm',walk:'/assets/anims-alpha/walk.webm'};
@@ -343,7 +408,7 @@ function frame(){
            静止轻浮、走路小跳，朝向按水平位移方向翻转 */
         if(wrapH===null) wrapH=document.getElementById('housewrap').clientHeight;
         if(wrapH>0){
-          const hPx=wrapH*(5.2+3.4*(rp[1]/1080))*16/900*1.15;
+          const hPx=heightPx(wrapH,rp[1])/(VISFRAC[rw.character]||1);
           if(Math.abs(chip._h-hPx)>1){ chip._h=hPx; chip._img.style.height=hPx.toFixed(0)+'px'; }
           const moving=!!st.movement;
           if(chip._lx!==null){
@@ -368,8 +433,14 @@ function frame(){
       stage.style.left=(p[0]/19.2)+'%';
       stage.style.top=(p[1]/10.8)+'%';
       stage.style.zIndex=2+Math.round(p[1]/10);
-      const narrow=window.innerWidth<=760? 1.35 : 1;
-      stage.style.width=((5.2+3.4*(p[1]/1080))*narrow)+'%';
+      if(wrapH===null) wrapH=document.getElementById('housewrap').clientHeight;
+      const wrapW=document.getElementById('housewrap').clientWidth;
+      if(wrapH>0&&wrapW>0){
+        /* 舞台是正方形框：框高 = 目标可见高 / 当前动画的可见占比，
+           再换算成占整图宽的百分比（与立绘同一套 heightPx 标定）。 */
+        const frameH=heightPx(wrapH,p[1])/(FISHFRAC[curKey]||BASEFRAC);
+        stage.style.width=(frameH/wrapW*100)+'%';
+      }
     }
   }
   }catch(e){}
@@ -602,6 +673,59 @@ def _at_target(content, all_lives, main_life):
         return None
     target = all_lives[found[1]]
     return None if target is main_life else target
+
+
+def _addressed_main(content, main_life):
+    """消息是否明确冲着主住户来的（@她、或以她的名字开头）。
+    _at_target 对这种情况和"没点名"都返回 None，但语义不同：
+    点名找大肥鱼的话不该再把"第一眼机会"递给别人（Sol 评审）。
+    匹配口径与 _at_target 一致（全角＠/艾特/大小写/名字边界）。"""
+    low = content.lower().replace("＠", "@").replace("艾特", "@")
+    name = main_life.name
+    alow = name.lower()
+    if ("@" + alow) in low:
+        return True
+    if low.startswith(alow):
+        rest = content[len(name):len(name) + 1]
+        if rest == "" or rest.isspace() or \
+                rest in "，。、！？!?：:~～·":
+            return True
+    return False
+
+
+def _pick_considerer(residents):
+    """按状态挑一位最该被唤起的非主住户（Tsuki 2026-12-03 口径）：
+    软件只分配"谁先看一眼"，接不接归模型本人。硬兜底（困意拉满/
+    精力见底，与 act 的强制休息同线）和正在休息的不吵；手头有计划
+    在做、或在路上赶路的扣分；无聊值为主分——闲得发慌的最积极。
+    都不合适就返回 None，这条消息只由主住户接。"""
+    best = None
+    for lf in (residents or {}).values():
+        st = lf._status() or {}
+        if st.get("sleepiness", 0) >= 0.85 or st.get("energy", 1) <= 0.08:
+            continue
+        plan = lf.db.get_state("current_plan") or {}
+        if plan.get("activity") == "rest":
+            continue
+        score = st.get("boredom", 0)
+        if plan:
+            score -= 0.3
+        if lf.db.get_state("movement"):
+            score -= 0.3
+        if best is None or score > best[1]:
+            best = (lf, score)
+    return best[0] if best else None
+
+
+def _consider_async(life, author, content, msg_id):
+    """事件触发评估的后台执行：留一行诊断（同 [loop] 口径），回复
+    落库后页面轮询 /api/messages 自然带出来，像真人打字晚几秒。"""
+    try:
+        outcome = life.chat_consider(author, content, msg_id)
+        print(f"[chat] consider {life.name} msg={msg_id} -> {outcome}",
+              flush=True)
+    except Exception as e:
+        life._log_error("consider", e)
 
 
 def make_server(life, host="127.0.0.1", port=8765, admin_cfg=None,
@@ -841,7 +965,29 @@ def make_server(life, host="127.0.0.1", port=8765, admin_cfg=None,
                 self._json({"ok": True, "fish_reply": reply,
                             "by": target.name})
                 return
-            reply = life.chat_reply(author, content)
+            # 先落库拿到消息 id，再生成主住户回复（同点名直达口径）：
+            # 事件触发评估要瞄准这条人类消息本身，不能被主住户的
+            # 回复顶掉目标。
+            msg_id = life.db.add_message(author, content,
+                                         now=life.now())
+            reply = life.chat_reply(author, content,
+                                    incoming_stored=True)
+            # 聊天室是公共的，三位住户都看得见：按状态挑一位非主
+            # 住户递"第一眼机会"，接不接归她自己。每条人类消息至
+            # 多唤起一位评估，token 开销有硬上限。明确点名主住户的
+            # 话不递（_addressed_main）。这一段是可选的附加动作，
+            # 出任何岔子都不许把已完成的发送响应弄丢（Sol 评审）。
+            try:
+                picked = None if _addressed_main(content, life) \
+                    else _pick_considerer(residents)
+                if picked is not None:
+                    threading.Thread(
+                        target=_consider_async,
+                        args=(picked, author, content, msg_id),
+                        daemon=True).start()
+            except Exception as e:
+                print(f"[chat] consider spawn failed msg={msg_id}: {e}",
+                      flush=True)
             self._json({"ok": True, "fish_reply": reply})
 
     return ThreadingHTTPServer((host, port), Handler)
