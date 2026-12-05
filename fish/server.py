@@ -16,9 +16,9 @@ PAGE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>赛博小院</title>
 <style>
-body{font-family:sans-serif;margin:0;padding:0;background:#0e1621;color:#e8e8e8;height:100dvh;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}
-h3{margin:0;padding:10px 14px 4px;flex:none}
-#layout{position:relative;flex:1;min-height:0;margin-bottom:58px;overflow:hidden}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei",sans-serif;margin:0;padding:0;background:radial-gradient(ellipse at 50% -10%,#2b1f2e,#140d12 60%,#1a1410 100%);background-color:#1a1410;color:#f3e9e4;height:100dvh;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}
+h3{margin:10px 12px 2px;padding:7px 16px;flex:none;align-self:flex-start;background:rgba(26,18,22,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.08);border-radius:16px;color:#ffd9a8;font-size:17px;letter-spacing:.5px;text-shadow:0 0 12px rgba(255,157,92,.5);box-shadow:0 4px 18px rgba(0,0,0,.35);z-index:6}
+#layout{position:relative;flex:1;min-height:0;margin-bottom:78px;overflow:hidden}
 .scenebg{position:absolute;inset:-24px;background:url(/assets/rooms/media-generation-yard-map-fei-0-cf892774-63a1-4d25-b84b-e97d0895798a.webp) center/cover;filter:blur(18px) brightness(.5) saturate(1.15);z-index:0}
 #housewrap{position:absolute;z-index:1;top:50%;left:calc((100% - 400px)/2);transform:translate(-50%,-50%);width:min(calc(100% - 416px),calc((100dvh - 120px)*1.7778));aspect-ratio:16/9}
 #housepic{width:100%;display:block;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.45);transition:opacity .25s}
@@ -43,31 +43,48 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 .rfig .figimg{display:block;margin:0 auto;will-change:transform}
 .rfig .fsh{position:absolute;left:50%;bottom:-3px;transform:translateX(-50%);width:58%;height:8px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.4),transparent 70%)}
 #stage .vwrap{max-width:none;max-height:none}
-#bubble{position:absolute;bottom:calc(100% + 3px);left:50%;translate:-50% 0;white-space:nowrap;background:rgba(43,82,120,.95);border-radius:999px;padding:3px 12px;font-size:12.5px;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+#bubble{position:absolute;bottom:calc(100% + 3px);left:50%;translate:-50% 0;white-space:nowrap;background:rgba(58,36,32,.92);border-radius:999px;padding:3px 12px;font-size:12.5px;box-shadow:0 2px 8px rgba(0,0,0,.35),0 0 0 1px rgba(255,157,92,.35)}
 #bubble.pop{animation:pop .35s ease}
 @keyframes pop{0%{transform:scale(.92)}55%{transform:scale(1.05)}100%{transform:scale(1)}}
 .vwrap{position:relative;width:100%;max-width:225px;aspect-ratio:1;max-height:150px;margin:0 auto}
 .svid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .26s ease;/* v7 透明 webm：真 alpha，不再正片叠底+羽化遮罩 */}
 .svid.on{opacity:1}
 .vshadow{width:55%;height:10px;margin:1px auto 0;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.45),transparent 70%)}
-#netdot{position:fixed;top:10px;right:12px;background:rgba(20,30,42,.9);border:1px solid rgba(255,255,255,.15);color:#cfd8e3;font-size:12px;padding:4px 10px;border-radius:999px;z-index:6}
-#chatwrap{position:absolute;top:0;right:0;bottom:0;width:400px;z-index:2;background:rgba(10,16,24,.8);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-left:1px solid rgba(255,255,255,.09);display:flex;flex-direction:column;padding:0 12px;box-sizing:border-box}
-#msgs{display:flex;flex-direction:column;gap:8px;flex:1;overflow-y:auto;margin:0;padding:12px 2px}
+#netdot{position:fixed;top:10px;right:12px;background:rgba(38,28,36,.9);border:1px solid rgba(255,255,255,.15);color:#ffd9a8;font-size:12px;padding:4px 10px;border-radius:999px;z-index:6}
+#chatwrap{position:absolute;top:0;right:0;bottom:0;width:clamp(360px,30vw,440px);z-index:2;background:rgba(38,28,36,.62);backdrop-filter:blur(18px) saturate(120%);-webkit-backdrop-filter:blur(18px) saturate(120%);border-radius:20px 0 0 20px;box-shadow:-24px 0 48px -16px rgba(0,0,0,.45),inset 1px 0 0 rgba(255,255,255,.04);display:flex;flex-direction:column;padding:0 12px;box-sizing:border-box}
+#chatwrap::before{content:"";position:absolute;left:0;top:0;bottom:0;width:1px;background:linear-gradient(180deg,transparent,rgba(255,157,92,.55) 20%,rgba(92,225,255,.55) 60%,transparent);opacity:.55;pointer-events:none}
+#msgs{display:flex;flex-direction:column;gap:8px;flex:1;overflow-y:auto;margin:0;padding:12px 2px;scrollbar-width:thin;scrollbar-color:rgba(255,157,92,.4) transparent;-webkit-mask-image:linear-gradient(180deg,transparent,#000 20px);mask-image:linear-gradient(180deg,transparent,#000 20px)}
+#msgs::-webkit-scrollbar{width:6px}
+#msgs::-webkit-scrollbar-track{background:transparent}
+#msgs::-webkit-scrollbar-thumb{background:linear-gradient(180deg,rgba(255,157,92,.35),rgba(92,225,255,.35));border-radius:10px}
 .mrow{display:flex;gap:8px;align-items:flex-start;max-width:92%}
 .mrow.me{align-self:flex-end;flex-direction:row-reverse}
 .mrow.fish,.mrow.other{align-self:flex-start}
-.ava{width:34px;height:34px;border-radius:50%;object-fit:cover;flex:none;background:#2b5278}
-.avaL{width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:15px;background:#3a5f8a;color:#fff}
-.m{padding:8px 12px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
-.m .who{font-size:12px;opacity:.65;margin-bottom:2px}
-.m .who .mtime{font-size:11px;color:#9db4cc;margin-left:6px}
-.fish .m{background:#1b2a3a}
-.me .m{background:#2b5278}
-.other .m{background:#232323}
-#bar{position:fixed;bottom:0;left:0;right:0;background:#17212b;padding:10px;display:flex;gap:8px;justify-content:center;z-index:5}
-#bar input{flex:1;max-width:460px;padding:10px;border-radius:8px;border:none}
-#bar button,#bar select{padding:10px;border-radius:8px;border:none}
-@media (max-width:760px){#chatwrap{top:auto;left:0;right:0;bottom:0;width:auto;height:46%;border-left:none;border-top:1px solid rgba(255,255,255,.09)}
+.ava{width:36px;height:36px;border-radius:50%;object-fit:cover;flex:none;background:#3a2e52}
+.fish .ava{box-shadow:0 0 0 2px rgba(255,157,92,.55),0 0 10px rgba(255,157,92,.3)}
+.mrow.qwen .ava{box-shadow:0 0 0 2px rgba(92,225,255,.5),0 0 10px rgba(92,225,255,.3)}
+.mrow.kimi .ava{box-shadow:0 0 0 2px rgba(216,130,200,.5),0 0 10px rgba(216,130,200,.3)}
+.avaL{width:36px;height:36px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:15px;background:#4a3560;color:#fff}
+.m{padding:10px 14px;font-size:14.5px;line-height:1.55;border-radius:18px;white-space:pre-wrap;word-break:break-word;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.m .who{font-size:12px;opacity:.85;margin-bottom:2px}
+.m .who .mtime{font-size:11px;color:#8a7a82;margin-left:6px}
+.fish .m{background:linear-gradient(135deg,#4a2f28,#3a2420);border-radius:18px 18px 18px 4px;box-shadow:0 2px 10px rgba(0,0,0,.25),0 0 0 1px rgba(255,157,92,.4)}
+.fish .who{color:#ffb37a}
+.me .m{background:linear-gradient(135deg,#3a2e52,#2c2240);border-radius:18px 18px 4px 18px;box-shadow:0 2px 10px rgba(0,0,0,.25),0 0 0 1px rgba(155,123,255,.35)}
+.other .m{background:linear-gradient(135deg,#33262f,#291e28);border-radius:18px 18px 18px 4px;box-shadow:0 2px 10px rgba(0,0,0,.25),0 0 0 1px rgba(255,255,255,.07)}
+.mrow.qwen .m{background:linear-gradient(135deg,#1f3a42,#16282e);box-shadow:0 2px 10px rgba(0,0,0,.25),0 0 0 1px rgba(92,225,255,.35)}
+.mrow.qwen .who{color:#7fd9f0}
+.mrow.kimi .m{background:linear-gradient(135deg,#3a2838,#2a1d2c);box-shadow:0 2px 10px rgba(0,0,0,.25),0 0 0 1px rgba(216,130,200,.35)}
+.mrow.kimi .who{color:#e39bd4}
+#bar{position:fixed;bottom:12px;left:12px;right:12px;max-width:880px;margin:0 auto;background:rgba(38,28,36,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:6px;display:flex;gap:8px;align-items:center;border-radius:24px;box-shadow:0 8px 24px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.06);z-index:5;transition:box-shadow .2s}
+#bar:focus-within{box-shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 2px #ff9d5c,0 0 16px rgba(255,157,92,.25)}
+#bar input{flex:1;min-width:0;height:44px;padding:0 16px;border-radius:999px;border:none;background:rgba(255,255,255,.06);color:#f3e9e4;font-size:14.5px;outline:none}
+#bar input::placeholder{color:#8a7a82}
+#bar select{height:44px;padding:0 10px;border-radius:999px;border:none;background:rgba(255,255,255,.08);color:#f3e9e4;outline:none}
+#bar button{height:44px;padding:0 20px;border-radius:999px;border:none;background:radial-gradient(circle at 30% 30%,#ffbe7a,#ff9d5c);color:#2b1f1a;font-weight:600;font-size:14.5px;cursor:pointer;transition:transform .15s ease}
+#bar button:hover{transform:scale(1.05)}
+@media (max-width:760px){#chatwrap{top:auto;left:0;right:0;bottom:0;width:auto;height:46%;border-radius:20px 20px 0 0;border-top:1px solid rgba(255,255,255,.09)}
+#bar{left:8px;right:8px;bottom:8px}
 #housewrap{left:50%;top:27%;width:min(96%,calc(52dvh*1.7778))}
 #stage{width:11%}
 #bubble{font-size:11px;padding:2px 9px}}
@@ -99,6 +116,7 @@ h3{margin:0;padding:10px 14px 4px;flex:none}
 <script>
 let last=0, drawn=0;
 const AVATARS={'大肥鱼':'/assets/fish-avatar.png','千问':'/assets/qwen-avatar.png','Kimi':'/assets/kimi-avatar.png'};
+const CHCLS={'千问':'qwen','Kimi':'kimi'}; /* 住户气泡主题类（Opus 改版方案 2026-12-05）：大肥鱼走 .fish 暖橙，千问冷青，Kimi 粉紫 */
 const FIGURES={'千问':'/assets/figures/qwen-chibi.webp','Kimi':'/assets/figures/kimi-chibi.webp'};
 /* 舞台标定（2026-12-03 统一，二轮细化）：三人共用一个"目标可见身高"
    heightPx，各自再除以自己画面里的可见占比换算实际尺寸。占比全部
@@ -168,6 +186,7 @@ async function pollOnce(force){
     const kind=m.author==='大肥鱼'?'fish':(m.author===me?'me':'other');
     const row=document.createElement('div');
     row.className='mrow '+kind;
+    if(Object.hasOwn(CHCLS,m.author)) row.classList.add(CHCLS[m.author]);
     if(Object.hasOwn(AVATARS,m.author)){
       const im=document.createElement('img');
       im.className='ava'; im.src=AVATARS[m.author]; im.alt=m.author;
