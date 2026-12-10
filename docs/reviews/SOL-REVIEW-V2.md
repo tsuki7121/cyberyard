@@ -2,7 +2,7 @@ OpenAI Codex v0.172.0
 --------
 workdir: /home/hatch/workspace/fish-v2
 model: gpt-6.2-sol
-provider: xuseny
+provider: relay
 approval: never
 sandbox: read-only
 reasoning effort: high

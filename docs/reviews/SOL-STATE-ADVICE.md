@@ -3,7 +3,7 @@ OpenAI Codex v0.172.0
 --------
 workdir: /tmp
 model: gpt-6.2-sol
-provider: xuseny
+provider: relay
 approval: never
 sandbox: read-only
 reasoning effort: high

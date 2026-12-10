@@ -3,7 +3,7 @@
     "大肥鱼": {
       "id": "fish",
       "kind": "openai_http",
-      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "base_url": "https://example.com/v1",
       "model": "deepseek-v4.1-flash-1017",
       "api_key_env": "FISH_LLM_KEY",
       "embed_base_url": "https://api.siliconflow.cn/v1",
