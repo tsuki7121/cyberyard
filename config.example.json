@@ -3,7 +3,7 @@
   "characters": {
     "大肥鱼": {
       "api_key_env": "FISH_LLM_KEY",
-      "base_url": "https://discovery-api.intern-ai.org.cn/v1",
+      "base_url": "https://example.com/v1",
       "embed_model": null,
       "id": "fish",
       "kind": "openai_http",
